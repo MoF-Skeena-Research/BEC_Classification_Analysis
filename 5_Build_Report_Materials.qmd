@@ -60,6 +60,7 @@ library(stringr)
 library(climr)
 library(ggtext)
 library(patchwork)
+library(ccissr)
 
 # DSO local paths: 
 source("local_paths_DSO.R")
@@ -101,23 +102,30 @@ source("../BEC_R_working/_functions/_load_siteunits.R")
 source("../BEC_R_working/_functions/_run_pairwise_similarity.R")
 source("../BEC_R_working/_functions/_generate_hierarchy_units.R")
 source("../BEC_R_working/_functions/_generate_review_workbooks.R")
+# source("../BEC_R_working/_functions/_draw_ss_edatope.R")
+source("../BEC_R_working/_functions/_create_veg_sum_all.R")
+source("../BEC_R_working/_functions/_format_veg_table_nostrata.R")
+source("../BEC_R_working/_functions/_encode_veg_sum.R")
 
 # DSO functions: 
 source("_functions/_load_veg_data_DSO.R")
 source("_functions/_read_sppmaster_DSO.R")
+source("_functions/_draw_ss_edatope_DSO.R")
+source("_functions/_export_vegsum_workbook_DSO.R")
+source("_functions/_symbol_map_DSO.R")
 ```
 
 # This script will generate the material for and a formatted report of units from a hierarchical analysis.
 
 For each hierarchical level chosen:
-  - mapped distribution of plots and shaded BGCs (OK)
-  - vegetation summary table for unit or optionally member site units or subassociations
-  - actual edatopic grid unit with plot count and shade cells (extrapolated)
-  - summary of environment and climate variables
-  - table and figure of related concepts (high similarity)
-  - Photo
-  - ID type plot
-  - Tichy profile(cool but optional)
+- mapped distribution of plots and shaded BGCs (OK)
+- vegetation summary table for unit or optionally member site units or subassociations
+- actual edatopic grid unit with plot count and shade cells (extrapolated)
+- summary of environment and climate variables
+- table and figure of related concepts (high similarity)
+- Photo
+- ID type plot
+- Tichy profile (cool but optional)
 
 ```{r load data}
 # For WHM: 
@@ -128,8 +136,8 @@ For each hierarchical level chosen:
 # For DSO: 
 
 veg.dat <- load_veg_data_DSO(veg_file = "./clean_data/Analysis_BECMaster_Veg.rds",
-                   veg_combine_db = getOption("bec.lump_db"),
-                   veg_combine_tbl = "CorrelationII_Lump")
+                             veg_combine_db = getOption("bec.lump_db"),
+                             veg_combine_tbl = "CorrelationII_Lump")
 
 
 
@@ -213,9 +221,9 @@ su2 <- su %>%
          # SiteUnit = if_else(
          #   str_detect(SiteUnit, "101"),
          #   str_replace(SiteUnit, "\\.[123]$", ""), # remove zonal variations
-           SiteUnit
-         ) %>%
-    mutate( SU_Label = str_replace(SiteUnit.orig, "[abc]$", ""))
+         SiteUnit
+  ) %>%
+  mutate( SU_Label = str_replace(SiteUnit.orig, "[abc]$", ""))
 
 su.class <- su2 %>%
   left_join(BEC.hier, by = c("SiteUnit" = "SiteUnit", "SU_Label" = "SU_Label"))
@@ -234,21 +242,21 @@ source("./_functions/add_sibec_attributes.R")
 plot.env2 <- plot.env %>% mutate(Longitude = ifelse(Longitude<0, Longitude, 0-Longitude)) %>% mutate(Date = as_date(Date)) |> 
   filter(PlotNumber %in% su.class$PlotNumber) |>
   dplyr::select(PlotNumber, Longitude, Latitude, Elevation, special = Exposure1, rSMR = MoistureRegime, SNR = NutrientRegime, SlopeGradient, Aspect ) 
- plot.info <- plot.info |> dplyr::select(Plot, BECSiteUnit, UserSiteUnit, HumusThickness, BGC)  |> filter(Plot %in% su.class$PlotNumber)
+plot.info <- plot.info |> dplyr::select(Plot, BECSiteUnit, UserSiteUnit, HumusThickness, BGC)  |> filter(Plot %in% su.class$PlotNumber)
 plot.env2 <- left_join(plot.env2, plot.info, by = c("PlotNumber" = "Plot")) |> filter(!is.na (rSMR))|> 
   mutate(
     rSMR = sub("^.*?(\\d+).*$", "\\1", rSMR)) |> 
   mutate(rSMR = as.numeric(rSMR),
-  SNR = recode(
-    substr(trimws(SNR), 1, 1),
-    "A" = 1L,
-    "B" = 2L,
-    "C" = 3L,
-    "D" = 4L,
-    "E" = 5L,
-    "F" = 6L,
-    .default = NA_integer_
-  ))
+         SNR = recode(
+           substr(trimws(SNR), 1, 1),
+           "A" = 1L,
+           "B" = 2L,
+           "C" = 3L,
+           "D" = 4L,
+           "E" = 5L,
+           "F" = 6L,
+           .default = NA_integer_
+         ))
 vars <- grep(
   "^(CMD_an|CMI_an|AHM_an|FFP|Eref_an|PAS_an|DD5_an|DD18_an|PPT|Tmin|MSP|AHM)",
   list_vars(),
@@ -259,35 +267,35 @@ plot.env3 <- add_predictors(
   rules_table = rules,
   add_asmr = TRUE,
   vars.choose = vars
-  )
+)
 
 
 plot.env3 <- plot.env3 |>
   left_join(
     su.class, 
     by = "PlotNumber")
- 
-plot.env.vars <- plot.env3 |>   select(-SiteUnit, -working_association, -working_alliance) |> 
-   select(PlotNumber, PAS_an,CMD.site = CMD.adj, MSP, aSMR , SNR, Tmin = Tmin_an, AHM,FFP, DD5 = DD5_an, DD18_an ) |> arrange(PlotNumber)
- keep.rows <- complete.cases(plot.env.vars)
 
-  su.env <- plot.env3 |> rename(assoc = working_association, alliance = working_alliance) |> 
+plot.env.vars <- plot.env3 |>   select(-SiteUnit, -working_association, -working_alliance) |> 
+  select(PlotNumber, PAS_an,CMD.site = CMD.adj, MSP, aSMR , SNR, Tmin = Tmin_an, AHM,FFP, DD5 = DD5_an, DD18_an ) |> arrange(PlotNumber)
+keep.rows <- complete.cases(plot.env.vars)
+
+su.env <- plot.env3 |> rename(assoc = working_association, alliance = working_alliance) |> 
   filter(!is.na(alliance)) |> arrange(SiteUnit) |> 
   group_by(SiteUnit, assoc, alliance) |>
-    summarise(
-  PAS_an = mean(PAS_an, na.rm = TRUE),
-  CMD.site = mean(CMD.site, na.rm = TRUE),
-  MSP   = mean(MSP, na.rm = TRUE),
-  aSMR = mean(aSMR, na.rm = TRUE),
-  SNR = mean(SNR, na.rm = TRUE),
-  AHM = mean(AHM, na.rm = TRUE),
-  #lat = mean(lat, na.rm = TRUE),
-  FFP   = mean(FFP, na.rm = TRUE),
-  DD5 = mean(DD5_an, na.rm = TRUE),
-  DD18_an = mean(DD18_an, na.rm = TRUE),
-  Tmin = mean(Tmin_an, na.rm = TRUE),
-  .groups = "drop"
-)
+  summarise(
+    PAS_an = mean(PAS_an, na.rm = TRUE),
+    CMD.site = mean(CMD.site, na.rm = TRUE),
+    MSP   = mean(MSP, na.rm = TRUE),
+    aSMR = mean(aSMR, na.rm = TRUE),
+    SNR = mean(SNR, na.rm = TRUE),
+    AHM = mean(AHM, na.rm = TRUE),
+    #lat = mean(lat, na.rm = TRUE),
+    FFP   = mean(FFP, na.rm = TRUE),
+    DD5 = mean(DD5_an, na.rm = TRUE),
+    DD18_an = mean(DD18_an, na.rm = TRUE),
+    Tmin = mean(Tmin_an, na.rm = TRUE),
+    .groups = "drop"
+  )
 
 #     summarise(
 #   across(
@@ -300,7 +308,7 @@ plot.env.vars <- plot.env3 |>   select(-SiteUnit, -working_association, -working
 # ==============================================================================
 # Climate variables for PCA
 #==============================================================================
-  env.vars <- su.env |>
+env.vars <- su.env |>
   select(-assoc, -alliance) 
 
 # Remove rows with missing values
@@ -325,7 +333,6 @@ su.env <- su.env |>
   )
 
 ```
-
 
 ## choose alliance
 ```{r}
@@ -356,16 +363,16 @@ labels <- c(
 levels <- c(1, 2, 3)
 
 for (assoc in unique(alliance_labels$working_association)) {
-
+  
   labels <- c(labels, paste0("**Association:** ", assoc))
   levels <- c(levels, 4)
-
+  
   subass <- alliance_labels %>%
     filter(working_association == assoc) %>%
     pull(working_subass) %>%
     unique() %>%
     na.omit()
-
+  
   if (length(subass) > 0) {
     labels <- c(labels, paste0("**Subassociation:** ", subass))
     levels <- c(levels, rep(5, length(subass)))
@@ -418,7 +425,7 @@ library(rnaturalearthdata)
 library(grid)
 
 plots.map <- plot.env3 |> filter(PlotNumber %in% su.anal$PlotNumber)|> select(alliance = working_alliance, assoc = working_association, lon = Longitude, lat = Latitude, bgc, PlotNumber)%>%
-filter(!is.na(lon),!is.na(lat),!is.na(assoc))
+  filter(!is.na(lon),!is.na(lat),!is.na(assoc))
 # plots.bgc.good <- plots |> add_count(alliance, BGC) |> filter (n>3)
 # plots.bgc.bad <- plots |> group_by(alliance) |> add_count(BGC) |> filter (n<=3)
 
@@ -475,46 +482,29 @@ towns_bc <- st_crop(
 #----------------------------------------
 # Map
 #----------------------------------------
+# Assign colours based on ccissr: Tried but they are too similar at subzone level
+# Named vector: names = BGC labels, values = hex colours
+# bgc_cols <- setNames(
+#   ccissr::subzones_colours_ref$colour,
+#   ccissr::subzones_colours_ref$classification
+# )
 
+library(Polychrome)
 
-# map_plots <- ggplot() +
-#   geom_sf(data = bc, fill = "grey95", colour = "black") +
-#   geom_sf(data = lakes, fill = "lightblue", colour = NA) +
-#   geom_sf(data = rivers, colour = "lightblue3", linewidth = 0.2) +
-#  geom_sf(data = (bgc.anal %>% filter(BGC %in% plots.map$bgc)),
-#     mapping = aes(fill = BGC),
-#   colour = NA,
-#   alpha = 0.5) +
-#   geom_sf(data = plots_sf, aes(colour = assoc), size = 1, alpha = 0.8) +
-#   coord_sf(expand = FALSE) +
-#   scale_colour_viridis_d(option = "turbo") +
-#   theme_bw() +
-#   theme(panel.grid.major = element_blank(),
-#     panel.grid.minor = element_blank(),
-#     panel.border = element_rect(colour = "black", fill = NA),
-#     legend.position = "right",
-#     legend.direction = "vertical",
-#     legend.title = element_text(face = "bold"),
-#     legend.text = element_text(size = 9),
-#     legend.key = element_blank()) + 
-#   labs(Shape = "Association", 
-#        title = paste0("Plot Locations ", anal.set, " Alliance"),
-#        x = "Longitude",
-#        y = "Latitude") +
-#   coord_sf(xlim = c(min(plots.map$lon) - 1, max(plots.map$lon) + 1), ylim = c(min(plots.map$lat) - 0.25, max(plots.map$lat) + 0.25)) +
-#       theme_bw(base_size = 10) +
-#   guides(shape = guide_legend(nrow = 1, byrow = TRUE));map_plots
+bgcs <- sort(unique(bgc.anal$BGC[bgc.anal$BGC %in% plots.map$bgc]))
+n <- length(bgcs)
+bgc_cols <- setNames(unname(pals::glasbey(n)), bgcs)
 
-# Try putting Associations legend underneath: 
 map_plots <- ggplot() +
   geom_sf(data = bc, fill = "grey95", colour = "black") +
   geom_sf(data = lakes, fill = "lightblue", colour = NA) +
   geom_sf(data = rivers, colour = "lightblue3", linewidth = 0.2) +
   geom_sf(data = (bgc.anal %>% filter(BGC %in% plots.map$bgc)),
-          mapping = aes(fill = BGC),
+          mapping = aes(fill = "grey30"), # BGC for coloured BGCs
           colour = NA,
           alpha = 0.5) +
-  geom_sf(data = plots_sf, aes(colour = assoc), size = 1, alpha = 0.8) +
+  geom_sf(data = plots_sf, aes(colour = "black"), size = 1, alpha = 0.8) + # Col = "assoc' for coloured associations
+  scale_fill_manual(values = bgc_cols, name = "BGC") +   
   coord_sf(expand = FALSE) +
   scale_colour_viridis_d(option = "turbo", name = NULL) +
   labs(
@@ -539,7 +529,7 @@ map_plots <- ggplot() +
     legend.text = element_text(size = 9),
     legend.key = element_blank(), 
     legend.spacing.y = unit(0, "cm"),
-legend.key.height = unit(0.3, "cm")
+    legend.key.height = unit(0.3, "cm")
   ) +
   guides(
     fill = guide_legend(order = 1),
@@ -580,8 +570,6 @@ map_locator <- ggplot() +
   ) +
   theme_void();map_locator
 
-
-
 map_final <- map_plots +
   inset_element(
     map_locator,
@@ -596,39 +584,63 @@ map_final <- map_plots +
 
 ## Build vegetation summary
 ```{r build veg guide summary and export to excel, echo = FALSE, warning=FALSE, message=FALSE}
-require(openxlsx)
-require(tictoc)
-library(stringr)
-data.path = "D:/OneDrive - Government of BC/GitHub_data"
-author <- "test.assoc1"
-assoc.list <- bgcv13 %>% filter(!is.na(Association_Code)) %>% group_by(Association_Code) %>% mutate(n=n()) %>% filter(n>2) %>% distinct(Association_Code) %>% pull(Association_Code)
-
-vegsum.wbk <- createWorkbook()
-for(assoc.choose in assoc.list){
-#assoc.choose = "assoc-13"
-assoc <- bgcv13 %>% filter(Association_Code %in% assoc.choose) %>% select(SS_Label, Association_Code) %>% mutate(SiteUnit = gsub(" ", "", SS_Label)) %>% mutate(SiteUnit = str_replace(SiteUnit, "/", "_"))
-su.assoc <- left_join(assoc, su, by = "SiteUnit") %>%  mutate(SiteUnit = str_replace(SiteUnit, "b$|a$", "")) %>% distinct() 
-veg.dat.assoc <- veg.dat2 %>% filter(PlotNumber %in% su.assoc$PlotNumber)
+# require(openxlsx)
+# require(tictoc)
+# library(stringr)
+# data.path = "D:/OneDrive - Government of BC/GitHub_data"
+# author <- "test.assoc1"
+# assoc.list <- bgcv13 %>% filter(!is.na(Association_Code)) %>% group_by(Association_Code) %>% mutate(n=n()) %>% filter(n>2) %>% distinct(Association_Code) %>% pull(Association_Code)
+# 
 # vegsum.wbk <- createWorkbook()
-# #bgc.choose = "CDFmmtab2"
-# #for(bgc.choose in bgc.list){
-vegSum <-
-  create_veg_sum_all(vdat = veg.dat.assoc, siteUnits = su.assoc, strata.by = "Lifeform")
+# for(assoc.choose in assoc.list){
+#   #assoc.choose = "assoc-13"
+#   assoc <- bgcv13 %>% filter(Association_Code %in% assoc.choose) %>% select(SS_Label, Association_Code) %>% mutate(SiteUnit = gsub(" ", "", SS_Label)) %>% mutate(SiteUnit = str_replace(SiteUnit, "/", "_"))
+#   su.assoc <- left_join(assoc, su, by = "SiteUnit") %>%  mutate(SiteUnit = str_replace(SiteUnit, "b$|a$", "")) %>% distinct() 
+#   veg.dat.assoc <- veg.dat2 %>% filter(PlotNumber %in% su.assoc$PlotNumber)
+#   # vegsum.wbk <- createWorkbook()
+#   # #bgc.choose = "CDFmmtab2"
+#   # #for(bgc.choose in bgc.list){
+#   vegSum <-
+#     create_veg_sum_all(vdat = veg.dat.assoc, siteUnits = su.assoc, strata.by = "Lifeform")
+#   
+#   indic.order <- build_species_ordering_hier(vdat = veg.dat.assoc, vsum = vegSum, code.lump=lump, siteUnits = su.assoc, hier.level = "Association_Code")
+#   veg.sum.table <- format_veg_table2(vsum = vegSum, spp=taxon.lifeform)
+#   openxlsx::addWorksheet(vegsum.wbk, sheetName = assoc.choose)
+#   openxlsx::writeData(vegsum.wbk, sheet = assoc.choose, veg.sum.table) 
+# }
+# 
+# saveWorkbook(vegsum.wbk, paste0("./vegsum.tables/LMH77_draft_assoc_tables_", author, ".xlsx"), overwrite = TRUE)
 
-indic.order <- build_species_ordering_hier(vdat = veg.dat.assoc, vsum = vegSum, code.lump=lump, siteUnits = su.assoc, hier.level = "Association_Code")
-veg.sum.table <- format_veg_table2(vsum = vegSum, spp=taxon.lifeform)
-openxlsx::addWorksheet(vegsum.wbk, sheetName = assoc.choose)
-openxlsx::writeData(vegsum.wbk, sheet = assoc.choose, veg.sum.table) 
-}
 
-saveWorkbook(vegsum.wbk, paste0("./vegsum.tables/LMH77_draft_assoc_tables_", author, ".xlsx"), overwrite = TRUE)
+#### DSO new veg summary:  
+# Step 1: Export veg summary to edit. Get edits from people. 
 
+taxon.lifeform <- read_excel(getOption("species_list")) %>%
+  dplyr::select(Code, ScientificName, EnglishName, Lifeform) %>%
+  dplyr::distinct()
+
+# Select units = NULL for all units, and total = FALSE if you want the site-series level breakdown. Maybe change minconstancy from 50 to something lower if going for an alliance-level summary? 
+export_vegsum_workbook(units = "CWH_HwBa_mesic", 
+                       total = TRUE,
+                       minconstancy = 25,
+                       out_file = "./DSO_outputs/test_alliance_CWH_HwBa_mesic.xlsx")
+
+# Step 2: Read edits into this script. *** Change this to something that loops through the editted versions with some sort of common handle or ending in the file name.
+veg.sum.table <- readxl::read_excel("./DSO_outputs/test_alliance_CWH_HwBa_mesic.xlsx",
+                                    sheet = "CWH_HwBa_mesic",
+                                    col_types = "text")
+
+# Step 3: Display results in Quarto to add to scripted summary report. 
+display_veg_table(veg.sum.table, title = "CWH_HwBa_mesic")
+```
+
+## Life form ratio summary: 
+```{r lifeform ratio}
 ```
 
 ## Build climate summary 
 To do - figure out which climate vars are most important to include
-
-# Start with Alliance with most data: CWH_HwBa_mesic
+Start with Alliance with most data: CWH_HwBa_mesic
 ```{r climate summaries}
 # top_alliances <- plot.env3 %>%
 #   filter(!is.na(working_alliance)) %>%
@@ -640,169 +652,175 @@ test_data <- plot.env3 |>
   dplyr::filter(working_alliance == "CWH_HwBa_mesic")
 
 
-ggplot(NULL, aes(x = PAS_an, y = Tmin_wt)) + 
+ggplot(NULL, aes(x = PAS_an, y = Tmin_an)) + 
   geom_point(data = plot.env3, col = "grey50", alpha = 0.05) +
-  geom_point(data = test_data, col = "black", size = 1) + 
+  geom_point(data = test_data, col = "black", size = 2) + 
   theme(panel.background = element_rect(fill = "white"),
         panel.border = element_rect(),
         panel.grid.major = element_blank(),
         panel.grid.minor = element_blank(),
         aspect.ratio = 1) 
 
-# Radar diagram for most important vars? 
-library(tidyverse)
-
-library(tidyverse)
-
+# Radar plot: 
 vars <- c("PAS_an", "CMD.site", "MSP", "Tmin",
           "AHM", "FFP", "DD5", "DD18_an")
 
-# Calculate mean and SD
-get_stats <- function(df, group) {
-  df %>%
-    summarise(across(all_of(vars),
-                     list(mean = ~mean(.x, na.rm = TRUE),
-                          sd = ~sd(.x, na.rm = TRUE)))) %>%
-    pivot_longer(
-      everything(),
-      names_to = c("variable", ".value"),
-      names_pattern = "(.*)_(mean|sd)"
-    ) %>%
-    mutate(group = group)
-}
+#Rescale each variable to 0-1 using the FULL dataset so the axes mean the same thing across all Alliances
+scaled <- su.env %>%
+  mutate(across(all_of(vars), ~ (.x - min(.x, na.rm = TRUE)) /
+                                (max(.x, na.rm = TRUE) - min(.x, na.rm = TRUE))))
 
-radar_data <- bind_rows(
-  get_stats(plot.env3, "All Alliances"),
-  get_stats(test_data, "Selected Alliance")
+
+radar_df <- bind_rows(
+  scaled %>% filter(alliance == "CWH_HwBa_mesic") %>% mutate(group = "CWH_HwBa_mesic"),
+  scaled %>% mutate(group = "Cross BGC Average")
+) %>%
+  group_by(group) %>%
+  summarise(across(all_of(vars), ~ mean(.x, na.rm = TRUE)))
+
+ggradar::ggradar(
+  radar_df,
+  grid.min = 0, grid.mid = 0.5, grid.max = 1,
+  values.radar = c("", "", ""),
+  group.colours = c("CWH_HwBa_mesic" = "forestgreen",
+                    "Cross BGC Average" = "grey50"),
+  fill = TRUE, fill.alpha = 0.15,
+  legend.position = "bottom"
 )
 
-# Scale variables to 0–100 using the overall data ranges
-ranges <- plot.env3 %>%
-  summarise(across(all_of(vars),
-                   list(min = ~min(.x, na.rm = TRUE),
-                        max = ~max(.x, na.rm = TRUE)))) %>%
-  pivot_longer(
-    everything(),
-    names_to = c("variable", ".value"),
-    names_pattern = "(.*)_(min|max)"
-  )
+# Mean of each variable within each alliance
+alliance_means <- scaled %>%
+  group_by(alliance) %>%
+  summarise(across(all_of(vars), ~ mean(.x, na.rm = TRUE)), .groups = "drop")
 
-radar_data <- radar_data %>%
-  left_join(ranges, by = "variable") %>%
-  mutate(
-    mean = (mean - min) / (max - min) * 100,
-    sd = sd / (max - min) * 100,
-    lower = pmax(0, mean - sd),
-    upper = pmin(100, mean + sd),
-    variable = factor(variable, levels = vars),
-    axis = as.numeric(variable)
-  )
+radar_df <- bind_rows(
+  alliance_means %>%
+    filter(alliance == "CWH_HwBa_mesic") %>%
+    mutate(group = "CWH_HwBa_mesic"),
+  alliance_means %>%
+    summarise(across(all_of(vars), ~ max(.x, na.rm = TRUE))) %>%
+    mutate(group = "Provincial maximum"),
+  alliance_means %>%
+    summarise(across(all_of(vars), ~ min(.x, na.rm = TRUE))) %>%
+    mutate(group = "Provincial minimum")
+) %>%
+  select(group, all_of(vars))   # ggradar needs the group column first
 
-# Close polygons
-radar_lines <- radar_data %>%
-  group_by(group) %>%
-  arrange(axis) %>%
-  bind_rows(slice(., 1), .) %>%
-  ungroup()
+ggradar::ggradar(
+  radar_df,
+  group.point.size = 3,
+  group.line.width = 0.75,
+  grid.min = 0, grid.mid = 0.5, grid.max = 1,
+  values.radar = c("", "", ""),
+  group.colours = c("forestgreen", "grey30", "grey70"),
+  fill = FALSE,
+  legend.position = "bottom",
+  background.circle.colour = NA) 
 
-ggplot() +
-  geom_linerange(
-    data = radar_data,
-    aes(x = axis, ymin = lower, ymax = upper, colour = group),
-    linewidth = 0.7
-  ) +
-  geom_polygon(
-    data = radar_lines,
-    aes(x = axis, y = mean, group = group,
-        colour = group, fill = group),
-    alpha = 0.12,
-    linewidth = 0.8
-  ) +
-  geom_point(
-    data = radar_data,
-    aes(x = axis, y = mean, colour = group),
-    size = 2
-  ) +
-  coord_polar() +
-  scale_x_continuous(
-    breaks = 1:length(vars),
-    labels = vars
-  ) +
-  scale_y_continuous(limits = c(0, 100), breaks = seq(0, 100, 20)) +
-  scale_colour_manual(values = c("grey50", "red")) +
-  scale_fill_manual(values = c("grey50", "red")) +
-  labs(x = NULL, y = NULL, colour = NULL, fill = NULL) +
-  theme_minimal() +
-  theme(
-    axis.text.x = element_text(size = 10),
-    panel.grid.minor = element_blank(),
-    legend.position = "bottom"
-  )
+# Violin plots?
+# Alliance data in long format
+plot_df <- su.env %>%
+  filter(alliance == "CWH_HwBa_mesic") %>%
+  pivot_longer(all_of(vars), names_to = "variable", values_to = "value") %>%
+  mutate(variable = factor(variable, levels = vars))
 
+# Overall mean of each variable, across all plots
+overall <- su.env %>%
+  pivot_longer(all_of(vars), names_to = "variable", values_to = "value") %>%
+  group_by(variable) %>%
+  summarise(overall_mean = mean(value, na.rm = TRUE),
+            plus_sd = mean(value, na.rm = TRUE) + sd(value),
+            minus_sd = mean(value, na.rm = TRUE) - sd(value)) %>%
+  mutate(variable = factor(variable, levels = vars))
+
+# Plot with Alliance of interest as violin, red line for overall mean. 
+ggplot(plot_df, aes(x = "", y = value)) +
+  geom_hline(data = overall, aes(yintercept = overall_mean),
+             linetype = "dashed", colour = "red") +
+  geom_rect(data = overall,
+            aes(xmin = -Inf, xmax = Inf, ymin = minus_sd, ymax = plus_sd),
+            inherit.aes = FALSE, fill = "red", alpha = 0.1) +
+  geom_violin(fill = "steelblue", alpha = 1, colour = "steelblue4") +
+  geom_boxplot(width = 0.1, outlier.shape = NA) +
+  facet_wrap(~ variable, scales = "free_y", nrow = 2) +
+  labs(x = NULL, y = NULL, title = "CWH_HwBa_mesic (dashed line = overall mean)") +
+  theme_bw() +
+  theme(axis.text.x = element_blank(), axis.ticks.x = element_blank())
+
+
+# Full dataset, complete cases only
+pca_data <- su.env %>%
+  select(alliance, all_of(vars)) %>%
+  na.omit()
+
+# scale. = TRUE is essential, since your variables are in very different units
+pca <- prcomp(pca_data[, vars], scale. = TRUE)
+
+# Plot scores, flagging the Alliance of interest
+scores <- as.data.frame(pca$x[, 1:2]) %>%
+  mutate(focal = PCA_data$alliance == "CWH_HwBa_mesic")
+
+# Variable loadings (arrows), scaled up so they're visible
+loadings <- as.data.frame(pca$rotation[, 1:2]) %>%
+  mutate(variable = rownames(pca$rotation),
+         PC1 = PC1 * 4, PC2 = PC2 * 4)
+
+var_expl <- round(100 * pca$sdev^2 / sum(pca$sdev^2), 1)
+
+ggplot(scores, aes(PC1, PC2)) +
+  geom_point(data = filter(scores, !focal), colour = "grey70", alpha = 0.5) +
+  geom_point(data = filter(scores, focal), colour = "steelblue4", size = 2) +
+  stat_ellipse(data = filter(scores, focal), colour = "steelblue4") +
+  geom_segment(data = loadings, aes(x = 0, y = 0, xend = PC1, yend = PC2),
+               arrow = arrow(length = unit(0.2, "cm")),
+               colour = "red", inherit.aes = FALSE) +
+  geom_text(data = loadings, aes(x = PC1 * 1.1, y = PC2 * 1.1, label = variable),
+            colour = "red", size = 3, inherit.aes = FALSE) +
+  labs(x = paste0("PC1 (", var_expl[1], "%)"),
+       y = paste0("PC2 (", var_expl[2], "%)"),
+       title = "CWH_HwBa_mesic (blue) vs all other plots (grey)") +
+  theme_bw()
 ```
 
 ## Build env summary 
-# To do - figure out which env vars we want to include? 
-- Probably some combo of SNR/SMR but not sure which are the best. 
+
+# SMR/SNR using _draw_ss_edatope_DSO.R
 ```{r env summaries - SNR/SMR}
-# Option 1: All data
-jit <- position_jitter(width = 0.5, height = 0.5, seed = 1)
-ggplot(NULL, aes(x = rSNR, y = rSMR)) + 
-  geom_point(data = plot.env3, col = "grey50", alpha = 0.1, size = 1, position = jit) +
-  geom_point(data = test_data, col = "red", alpha = 0.5, size = 1, position = jit) + 
-  theme(panel.background = element_rect(fill = "white"),
-        panel.border = element_rect(),
-        panel.grid.major = element_line(colour = "grey"),
-        panel.grid.minor = element_blank(),
-        aspect.ratio = 1) + 
-  scale_y_continuous(breaks = 0:9, limits = c(0, 9))
+# Set up to use edatopic grid: 
 
-# Option 2: More heatmap-y
-all_counts <- plot.env3 %>%
-  filter(!is.na(rSNR), !is.na(rSMR)) %>%
-  mutate(rSNR = as.numeric(as.character(rSNR))) %>%
-  count(rSNR, rSMR)
+su.plots <- plot.env3 %>%
+  dplyr::select(PlotNumber, SiteUnit, bgc,
+                alliance = working_alliance,
+                assoc    = working_association) %>%    # matching association column
+  dplyr::distinct()
 
-unit_pts <- test_data %>%
-  filter(!is.na(rSNR), !is.na(rSMR)) %>%
-  mutate(rSNR = as.numeric(as.character(rSNR)))
+# For main page: 
+draw_ss_edatope(plot.env3, su.plots, value = "CWH_HwBa_mesic", level = "alliance", total = TRUE)
 
-ggplot() +
-  geom_tile(data = all_counts, aes(rSNR, rSMR, fill = n), colour = "white") +
-  scale_fill_gradient(low = "grey95", high = "grey30", trans = "sqrt",
-                      name = "# of plots") +
-  geom_point(data = unit_pts, aes(rSNR, rSMR),
-             colour = "red", size = 1.3, alpha = 0.7,
-             position = position_jitter(width = 0.45, height = 0.45, seed = 1)) +
-  scale_x_continuous(breaks = 1:6, limits = c(0.5, 6.5), expand = c(0, 0)) +
-  scale_y_continuous(breaks = 0:8, limits = c(-0.5, 8.5), expand = c(0, 0)) +
-  coord_fixed() +
-  theme_minimal() +
-  theme(panel.grid = element_blank(),
-        panel.border = element_rect())
-
-
+# For supplementary material? 
+draw_ss_edatope(plot.env3, su.plots, value = "CWH_HwBa_mesic", level = "alliance", total = FALSE)
 ```
-
+# Slope position: 
 ```{r env summaries - slope position}
 
 ```
 
+# Aspect: 
 ```{r env summaries - aspect}
 aspect_mini <- function(df, min_slope = 5, bar_col = "black") {
-
+  
   compass <- c("N", "NE", "E", "SE", "S", "SW", "W", "NW")
-
+  
   asp <- df %>%
     filter(!is.na(Aspect), Aspect >= 0, Aspect <= 360, SlopeGradient >= min_slope) %>%
     mutate(bin = factor(compass[floor(((Aspect + 22.5) %% 360) / 45) + 1],
                         levels = compass)) %>%
     count(bin, .drop = FALSE)
-
+  
   ggplot(asp, aes(bin, n)) +
     geom_col(fill = bar_col, width = 1, colour = "white", linewidth = 0.2) +
     coord_polar(start = -pi / 8) +
-  # scale_x_discrete(breaks = c("N", "E", "S", "W")) +   # label only the 4 main directions
+    # scale_x_discrete(breaks = c("N", "E", "S", "W")) +   # label only the 4 main directions
     labs(x = NULL, y = NULL) +
     theme_void(base_size = 8) +
     theme(axis.text.x = element_text(size = 15),
@@ -813,6 +831,7 @@ aspect_mini <- function(df, min_slope = 5, bar_col = "black") {
 aspect_mini(test_data)
 ```
 
+# Humus thickness? 
 ```{r humus thickness}
 ggplot(NULL, aes(y = log10(HumusThickness))) + 
   geom_violin(
@@ -847,6 +866,7 @@ ggplot(NULL, aes(y = log10(HumusThickness))) +
   labs(x = NULL, y = "Humus thickness")
 
 ```
+
 
 # Polished Ecosystem Unit Summary Report scripts from a copilot session
 ```{r}
