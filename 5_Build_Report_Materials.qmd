@@ -636,6 +636,94 @@ display_veg_table(veg.sum.table, title = "CWH_HwBa_mesic")
 
 ## Life form ratio summary: 
 ```{r lifeform ratio}
+lf_names <- c("1"  = "Conifer tree",
+              "2"  = "Deciduous tree",
+              "3"  = "Evergreen shrub",
+              "4"  = "Deciduous shrub",
+              "12" = "Dwarf woody",
+              "5"  = "Fern/allies",
+              "6"  = "Graminoid",
+              "7"  = "Forb",
+              "8"  = "Forb",         # <-- CHANGED: Parasitic merged into Forb
+              "9"  = "Bryophyte",    # <-- CHANGED: Moss merged into Bryophyte
+              "10" = "Bryophyte",    # <-- CHANGED: Liverwort merged into Bryophyte
+              "11" = "Lichen")
+
+lf_order <- unique(unname(lf_names[c("1","2","3","4","12","5","6","7","8","9","10","11")])) 
+
+draw_lifeform_boxplots <- function(veg.dat2, plot.env3, value,
+                                   level = "working_alliance",
+                                   include_zeros = TRUE,
+                                   relative = FALSE,
+                                   n_top = 5,
+                                   ymax = NULL,          # e.g. 150; zooms the view, drops no data
+                                   title = NULL, 
+                                   layout = "stacked") {
+
+  plot_su <- plot.env3 %>%
+    filter(.data[[level]] == value) %>%
+    distinct(PlotNumber, SiteUnit)
+
+  d <- as.data.frame(veg.dat2) %>%
+    inner_join(plot_su, by = "PlotNumber") %>%
+    mutate(lf = lf_names[as.character(Lifeform)]) %>%
+    filter(!is.na(lf)) %>%
+    group_by(PlotNumber, SiteUnit, lf) %>%
+    summarise(cover = sum(Cover, na.rm = TRUE), .groups = "drop")
+
+  if (include_zeros) d <- d %>% complete(nesting(PlotNumber, SiteUnit), lf, fill = list(cover = 0))
+  if (relative)      d <- d %>% group_by(PlotNumber) %>% mutate(cover = 100 * cover / sum(cover)) %>% ungroup()
+
+  # one row of boxplots; limits fixes the slots so the columns line up between rows
+  make_row <- function(lfs, show_title = FALSE) {
+    dd <- d %>% filter(lf %in% lfs) %>% mutate(lf = factor(lf, levels = lfs))
+
+    p <- ggplot(dd, aes(x = lf, y = cover)) +
+      geom_boxplot(fill = "grey85", colour = "grey20", outlier.shape = NA, width = 0.6) +
+      geom_jitter(width = 0.15, size = 0.4, alpha = 0.25, colour = "grey30") +
+      scale_x_discrete(limits = lfs, drop = FALSE,
+                       labels = function(x) stringr::str_wrap(x, 12)) +
+      scale_y_continuous(breaks = scales::breaks_pretty(n = 3)) +
+      labs(x = NULL, y = if (relative) "Share (%)" else "Cover (%)") +
+      theme_minimal(base_size = 8) +
+      theme(panel.grid.major = element_blank(),
+            panel.grid.minor   = element_blank(),
+            panel.border       = element_rect(colour = "grey60", fill = NA, linewidth = 0.3),
+            plot.margin        = margin(1, 4, 1, 2))
+
+    if (!is.null(ymax)) p <- p + coord_cartesian(ylim = c(0, ymax))
+    p
+  }
+
+   if (layout == "single") {
+    make_row(lf_order)
+  } else {
+    top_lf    <- lf_order[seq_len(n_top)]
+    bottom_lf <- lf_order[-seq_len(n_top)]
+
+    make_row(top_lf) / make_row(bottom_lf)
+  } +
+    plot_annotation(
+      title    = title %||% value,
+      subtitle = paste0("n = ", n_distinct(plot_su$PlotNumber), " plots",
+                        if (include_zeros) " (absent = 0)" else " (plots where present)"),
+      theme = theme(plot.title = element_text(size = 9),
+                    plot.subtitle = element_text(size = 8),
+                    panel.grid.major = element_blank())
+    )
+}
+
+p <- draw_lifeform_boxplots(veg.dat2, plot.env3, value = "CWH_HwBa_mesic", layout = "stacked");p
+
+ggsave("./DSO_outputs/lifeform_boxplots_stacked_data.png", p,
+      width = 6, height = 3.5, dpi = 300, bg = "white")
+
+p <- draw_lifeform_boxplots(veg.dat2, plot.env3, value = "CWH_HwBa_mesic", layout = "single");p
+
+# ggsave("./DSO_outputs/lifeform_boxplots_1row_data.png", p,
+#        width = 6, height = 1.75, dpi = 300, bg = "white")
+
+
 ```
 
 ## Build climate summary 
