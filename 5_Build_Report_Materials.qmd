@@ -871,7 +871,6 @@ ggplot(scores, aes(PC1, PC2)) +
 ```
 
 ## Build env summary 
-
 # SMR/SNR using _draw_ss_edatope_DSO.R
 ```{r env summaries - SNR/SMR}
 # Set up to use edatopic grid: 
@@ -888,8 +887,283 @@ draw_ss_edatope(plot.env3, su.plots, value = "CWH_HwBa_mesic", level = "alliance
 # For supplementary material? 
 draw_ss_edatope(plot.env3, su.plots, value = "CWH_HwBa_mesic", level = "alliance", total = FALSE)
 ```
-# Slope position: 
+
+# Mesoslope position: 
 ```{r env summaries - slope position}
+# --------------------------------------------------
+# 1. Join mesoslope position from plot.env
+# --------------------------------------------------
+
+plot.env3 <- plot.env3 %>%
+  left_join(
+    plot.env %>%
+      select(PlotNumber, MesoSlopePosition) %>%
+      distinct(PlotNumber, .keep_all = TRUE),
+    by = "PlotNumber"
+  )
+
+# --------------------------------------------------
+# 2. Clean mesoslope position codes
+# --------------------------------------------------
+
+plot.env3 <- plot.env3 %>%
+  mutate(
+    MesoSlopePosition_clean = toupper(
+      trimws(as.character(MesoSlopePosition))
+    ),
+
+    MesoSlopePosition_clean = case_when(
+      MesoSlopePosition_clean == "CR" ~ "Crest",
+      MesoSlopePosition_clean == "UP" ~ "Upper",
+      MesoSlopePosition_clean == "MD" ~ "Middle",
+      MesoSlopePosition_clean == "LW" ~ "Lower",
+      MesoSlopePosition_clean == "TO" ~ "Toe",
+      MesoSlopePosition_clean == "LV" ~ "Level",
+      MesoSlopePosition_clean == "DP" ~ "Depression",
+      TRUE ~ NA_character_
+    )
+  )
+
+# Fixed position order
+meso_order <- c(
+  "Crest", "Upper", "Middle", "Lower",
+  "Toe", "Level", "Depression"
+)
+
+# Add in Elevation and mean slope? 
+env_summary <- plot.env3[plot.env3$working_alliance == "CWH_HwBa_mesic", ] %>%
+  summarise(
+    elevation_mean = mean(Elevation, na.rm = TRUE),
+    elevation_min  = min(Elevation, na.rm = TRUE),
+    elevation_max  = max(Elevation, na.rm = TRUE),
+    slope_mean     = mean(SlopeDeg, na.rm = TRUE),
+    slope_min      = min(SlopeDeg, na.rm = TRUE),
+    slope_max      = max(SlopeDeg, na.rm = TRUE)
+  )
+
+env_text <- paste0(
+  "Elevation: ",
+  round(env_summary$elevation_mean), " m (",
+  round(env_summary$elevation_min), "–",
+  round(env_summary$elevation_max), " m)     ",
+  "Slope: ",
+  round(env_summary$slope_mean), "° (",
+  round(env_summary$slope_min), "–",
+  round(env_summary$slope_max), "°)"
+)
+
+# --------------------------------------------------
+# 3. Function to draw mesoslope diagram
+# --------------------------------------------------
+
+draw_meso_plot <- function(plot.env3, value,
+                           level = "working_alliance",
+                           max_bar_height = 4) {
+
+  # Get unique plots belonging to alliance
+  alliance_plots <- plot.env3 %>%
+    filter(.data[[level]] == value) %>%
+    distinct(PlotNumber, MesoSlopePosition_clean)
+
+  # Calculate percentages
+  meso_labels <- alliance_plots %>%
+    filter(!is.na(MesoSlopePosition_clean)) %>%
+    count(MesoSlopePosition_clean, name = "n") %>%
+    complete(
+      MesoSlopePosition_clean = meso_order,
+      fill = list(n = 0)
+    ) %>%
+    mutate(
+      percentage = 100 * n / sum(n),
+      position = factor(
+        MesoSlopePosition_clean,
+        levels = meso_order
+      )
+    ) %>%
+    arrange(position) %>%
+    mutate(
+      position = as.character(position),
+      x = seq(0.5, 6.5, by = 1),
+      bar_top = 0.4 + percentage / 100 * max_bar_height
+    )
+
+  # Topographic profile control points
+  profile_points <- data.frame(
+    x = c(0, 0.35, 0.8, 1, 1.4, 2, 2.7, 3.5,
+          4.2, 5, 5.5, 6, 6.3, 6.7, 7),
+    y = c(6.5, 6.8, 6.7, 6.4, 5.8, 5.0, 4.1, 3.3,
+          2.7, 2.2, 2.15, 2.15, 1.9, 1.4, 1.5)
+  )
+
+  # Smooth profile
+  curve <- as.data.frame(
+    spline(profile_points$x, profile_points$y, n = 300)
+  )
+
+  names(curve) <- c("x", "y")
+
+  # Position labels follow topographic profile
+  meso_labels$ground_y <- approx(
+    curve$x, curve$y,
+    xout = meso_labels$x
+  )$y
+
+  meso_labels$label_y <- meso_labels$ground_y + 0.4
+
+  # Vertical boundaries
+  boundaries <- data.frame(x = 1:6)
+
+  # Number of plots
+  n_plots <- n_distinct(alliance_plots$PlotNumber)
+
+  n_classified <- sum(
+    !is.na(alliance_plots$MesoSlopePosition_clean)
+  )
+
+  # Draw
+  p_meso <- ggplot() +
+
+    # Ground profile fill
+    geom_ribbon(
+      data = curve,
+      aes(x = x, ymin = 0.4, ymax = y),
+      fill = "grey95"
+    ) +
+
+    # Proportional bars rising from bottom
+    geom_rect(
+      data = meso_labels,
+      aes(
+        xmin = x - 0.5,
+        xmax = x + 0.5,
+        ymin = 0.4,
+        ymax = bar_top
+      ),
+      fill = "grey65",
+      colour = "white",
+      linewidth = 0.5
+    ) +
+
+    # Vertical dashed boundaries
+    geom_segment(
+      data = boundaries,
+      aes(
+        x = x, xend = x,
+        y = 0.4, yend = 7.8
+      ),
+      linetype = "dashed",
+      colour = "grey40",
+      linewidth = 0.4
+    ) +
+
+    # Topographic profile outline
+    geom_line(
+      data = curve,
+      aes(x = x, y = y),
+      colour = "grey15",
+      linewidth = 0.6
+    ) +
+
+    # Baseline
+    geom_hline(
+      yintercept = 0.4,
+      colour = "grey15",
+      linewidth = 0.4
+    ) +
+
+    # Percentages above bars
+    geom_text(
+      data = meso_labels,
+      aes(
+        x = x,
+        y = bar_top + 0.12,
+        label = paste0(round(percentage), "%")
+      ),
+      size = 3
+    ) +
+
+    # Position labels above hillslope
+    geom_text(
+  data = meso_labels,
+  aes(x = x, y = 7.3, label = MesoSlopePosition_clean),
+  size = 3.2,
+  fontface = "bold"
+) +
+
+    scale_x_continuous(
+      limits = c(0, 7),
+      expand = c(0, 0)
+    ) +
+
+    scale_y_continuous(
+      limits = c(-0.8, 8),
+      expand = c(0, 0)
+    ) +
+
+    labs(
+      subtitle = paste0(
+        value,
+        " | n = ", n_plots, " plots",
+        " (", n_classified, " classified)"
+      )
+    ) +
+
+    theme_void() +
+    theme(
+      plot.margin = margin(5, 5, 5, 5),
+      plot.subtitle = element_text(
+        size = 9,
+        hjust = 0.5
+      )
+    )
+
+  return(p_meso)
+}
+
+
+# --------------------------------------------------
+# 4. Generate diagram for an alliance
+# --------------------------------------------------
+
+p_meso <- draw_meso_plot(
+  plot.env3,
+  value = "CWH_HwBa_mesic"
+) +
+  ggtext::geom_richtext(
+    aes(x = 3.5, y = -0.3),
+    label = paste0(
+      "**Elevation** ",
+      round(env_summary$elevation_mean), " m (",
+      round(env_summary$elevation_min), "–",
+      round(env_summary$elevation_max), " m)    ",
+      "**Slope** ",
+      round(env_summary$slope_mean), "° (",
+      round(env_summary$slope_min), "–",
+      round(env_summary$slope_max), "°)"
+    ),
+    fill = NA,
+    label.color = NA,
+    size = 3.5
+  )
+
+p_meso
+# --------------------------------------------------
+# 5. Save
+# --------------------------------------------------
+
+ggsave(
+  filename = "DSO_outputs/CWH_HwBa_mesic_meso.png",
+  plot = p_meso,
+  width = 8,
+  height = 3,
+  units = "in",
+  dpi = 300,
+  bg = "white"
+)
+
+
+
+```
 
 ```
 
