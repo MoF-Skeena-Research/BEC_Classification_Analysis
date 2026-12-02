@@ -1,0 +1,160 @@
+---
+title: ""
+format:
+  typst:
+    papersize: us-letter
+    margin:
+      x: 0.6in
+      y: 0.55in
+    fontsize: 9pt
+    toc: false
+    number-sections: false
+editor: source
+params:
+  alliance: "Test Alliance"
+  photo_pos: "back"     # "back", "right", or "left"
+execute:
+  echo: false
+  warning: false
+  message: false
+  error: false
+  cache: false
+# Chunk-level figure defaults (Quarto uses hyphens, not fig.width etc.)
+fig-format: png         # Typst cannot embed PDF figures: use png or svg
+fig-dpi: 300
+fig-align: center
+---
+
+```{r setup}
+library(tidyverse)
+library(ggtext)
+library(DBI)
+
+# For test, Alliance = HmYc moist poor
+alliance <- "HmYc moist poor"
+
+# Sourced data: 
+source("local_paths_DSO.R")
+
+# Sourced functions: 
+source("_functions/_make_hierarchy_plot_DSO.R")
+
+# Required data: 
+becdb <- dbConnect(
+  odbc::odbc(),
+  .connection_string = paste0(
+    "Driver={Microsoft Access Driver (*.mdb, *.accdb)}; DBQ=",
+    getOption("bec.becdb"), ";"
+  )
+)
+
+BEC.hier <- dbReadTable(becdb, "tblBEC_Hierarchy_Class") %>%
+  mutate(SiteUnit = str_replace_all(SU_Label, c("/" = "_", " " = "")))
+
+dbDisconnect(becdb)
+
+# ---- Page geometry (US Letter, 0.6in side margins) ----
+# usable width  = 8.5 - 1.2 = 7.3 in
+# left column   = ~4.0 in, right column = ~3.1 in, gutter = ~0.2 in
+# Use these in the fig-width chunk options below.
+```
+
+```{r title, results='asis'}
+# Title banner (raw Typst so it spans the full page)
+cat("```{=typst}\n")
+cat(sprintf(
+  '#text(size: 20pt, weight: "bold")[%s]\n#v(-2pt)\n#text(size: 11pt, fill: gray)[%s]\n#v(-2pt)\n#line(length: 100%%, stroke: 1pt)\n',
+  "Biogeoclimatic Ecosystem Classification",
+  paste0("Alliance Summary: ", alliance)
+))
+cat("```\n")
+```
+
+```{r hierarchy, results='asis'}
+make_hierarchy_plot("HmYc moist poor", BEC.hier)
+
+```
+
+```{r concept, results='asis'}
+# ~300 word type concept. Replace with text pulled from your database/table.
+type_concept <- paste(rep("Type concept text goes here.", 40), collapse = " ")
+
+cat("**Type Concept**\n\n")
+cat(type_concept, "\n\n")
+```
+
+```{=typst}
+#grid(
+  columns: (1.3fr, 1fr),
+  column-gutter: 14pt,
+  align: top,
+[
+```
+
+**Vegetation Summary**
+
+```{r vegsum, results='asis'}
+# Left column (~4.0 in wide).
+# Typst can't render gt tables directly. Options:
+#   - knitr::kable(df) (renders as a native Typst table), or
+#   - gt::gtsave(tbl, "figures/vegsum.png", vwidth = ...) then include the PNG.
+# veg_tbl <- format_veg_table_nostrata(...)
+# knitr::kable(veg_tbl, format = "pipe")
+
+cat("*Vegetation table placeholder*\n")
+```
+
+```{r photo-left, eval = (photo_pos == "left"), out.width="100%", fig.width=4, fig.height=2.6}
+# photo <- magick::image_read("photos/xxx.jpg")
+# plot(photo)
+plot.new(); text(0.5, 0.5, "PHOTO")
+```
+
+```{=typst}
+],
+[
+```
+
+**Climate Summary**
+
+```{r climate, out.width="100%", fig.width=3.1, fig.height=2.6}
+# Replace with your climate plot, e.g. p_climate
+plot.new(); text(0.5, 0.5, "CLIMATE FIG")
+```
+
+**Soil Moisture / Nutrient Regime**
+
+```{r edatope, out.width="100%", fig.width=3.1, fig.height=2.6}
+# Replace with your edatopic grid, e.g. draw_ss_edatope_DSO(...)
+plot.new(); text(0.5, 0.5, "SMR/SNR FIG")
+```
+
+```{r photo-right, eval = (photo_pos == "right"), out.width="100%", fig.width=3.1, fig.height=2.0}
+plot.new(); text(0.5, 0.5, "PHOTO")
+```
+
+```{=typst}
+]
+)
+```
+
+```{r mesoslope-text, results='asis'}
+# Slope / elevation summary line
+# slope_rng <- range(plots$slope, na.rm = TRUE) ; elev_rng <- ...
+cat("**Mesoslope Position**\n\n")
+cat(sprintf("Slope: %s\u2013%s%%  |  Elevation: %s\u2013%s m\n\n", 0, 0, 0, 0))
+```
+
+```{r mesoslope, out.width="100%", fig.width=7.3, fig.height=2.3}
+# Full-width figure across the bottom
+plot.new(); text(0.5, 0.5, "MESOSLOPE FIG")
+```
+
+```{r photo-back, results='asis', eval = (photo_pos == "back")}
+cat("```{=typst}\n#pagebreak()\n```\n\n")
+cat("**Photo**\n\n")
+```
+
+```{r photo-back-fig, eval = (photo_pos == "back"), out.width="100%", fig.width=7.3, fig.height=5}
+plot.new(); text(0.5, 0.5, "PHOTO")
+```

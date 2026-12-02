@@ -1165,8 +1165,6 @@ ggsave(
 
 ```
 
-```
-
 # Aspect: 
 ```{r env summaries - aspect}
 aspect_mini <- function(df, min_slope = 5, bar_col = "black") {
