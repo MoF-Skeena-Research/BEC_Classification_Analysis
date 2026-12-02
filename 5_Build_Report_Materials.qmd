@@ -129,11 +129,16 @@ For each hierarchical level chosen:
 
 ```{r load data}
 # For WHM: 
-# veg.dat <- load_veg_data(veg_file = "./clean_data/Analysis_BECMaster_Veg.rds",
-#                    veg_combine_db = "D:/OneDrive - Government of BC/BC_Correlation2_Vpro_2023/Correlation2_Spp_Lump.accdb",
-#                    veg_combine_tbl = "CorrelationII_Lump")
+veg.dat <- load_veg_data(veg_file = "./clean_data/Analysis_BECMaster_Veg.rds",
+                   veg_combine_db = "D:/OneDrive - Government of BC/BC_Correlation2_Vpro_2023/Correlation2_Spp_Lump.accdb",
+                   veg_combine_tbl = "CorrelationII_Lump")
 
 # For DSO: 
+
+
+# veg.dat <- load_veg_data_DSO(veg_file = "./clean_data/Analysis_BECMaster_Veg.rds",
+#                    veg_combine_db = getOption("bec.lump_db"),
+#                    veg_combine_tbl = "CorrelationII_Lump")
 
 veg.dat <- load_veg_data_DSO(veg_file = "./clean_data/Analysis_BECMaster_Veg.rds",
                              veg_combine_db = getOption("bec.lump_db"),
@@ -141,13 +146,14 @@ veg.dat <- load_veg_data_DSO(veg_file = "./clean_data/Analysis_BECMaster_Veg.rds
 
 
 
+
 veg.dat2 <- veg.dat$veg_dat_lumped
 
 # For WHM: 
-# becdb <- dbConnect(
-#   odbc::odbc(),
-#   .connection_string = "Driver={Microsoft Access Driver (*.mdb, *.accdb)}; DBQ=D:/OneDrive - Government of BC/BECdb_Working/BECdb_ver14_2026_v1.accdb;"
-# )
+becdb <- dbConnect(
+  odbc::odbc(),
+  .connection_string = "Driver={Microsoft Access Driver (*.mdb, *.accdb)}; DBQ=D:/OneDrive - Government of BC/BECdb_Working/BECdb_ver14_2026_v1.accdb;"
+)
 
 # DSO: 
 becdb <- dbConnect(
@@ -183,10 +189,10 @@ edatopic <- dbReadTable(becdb, "Edatopic_v13_3") %>%
 dbDisconnect(becdb)
 
 # WHM: 
-# becmaster <- dbConnect(
-#   odbc::odbc(),
-#   .connection_string = "Driver={Microsoft Access Driver (*.mdb, *.accdb)}; DBQ=D:/OneDrive - Government of BC/BECMaster_Cleanup/BECMaster_fixing.accdb;"
-# )
+becmaster <- dbConnect(
+  odbc::odbc(),
+  .connection_string = "Driver={Microsoft Access Driver (*.mdb, *.accdb)}; DBQ=D:/OneDrive - Government of BC/BECMaster_Cleanup/BECMaster_fixing.accdb;"
+)
 
 # DSO: 
 becmaster <- dbConnect(
@@ -206,7 +212,7 @@ plot.info <- dbReadTable(becmaster, "BECMaster_fixing_Admin") |> rename( BGC = G
 dbDisconnect(becmaster)
 
 # WMH: 
-# db <- "D:/OneDrive - Government of BC/BC_Correlation2_Vpro_2023/All_BC_Correlation.accdb"
+ db <- "D:/OneDrive - Government of BC/BC_Correlation2_Vpro_2023/All_BC_Correlation.accdb"
 
 # DSO: 
 db <- getOption("db")
