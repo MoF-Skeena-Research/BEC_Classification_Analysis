@@ -117,7 +117,7 @@ reduced.lifeforms <- c(9, 10, 11)
 anal_set <- c(
  "MH"
 )
-
+compare_set = anal_set
 ## units to find potential similar units
 compare_set <- c(
  ##-----ESSF (Bl)
@@ -190,6 +190,7 @@ if (length(missing_units) > 0) {
 #-----Prep compare data set once        
         
 source("../BEC_R_working/_functions/_prepare_compare_set.R")
+source("../BEC_R_working/_functions/_baselga_diagnostics.R")
 ##Prepare data and comparison data set
 compare_obj <- prepare_compare_set(
     veg_file = "./clean_data/Analysis_BECMaster_Veg.rds",
@@ -218,7 +219,34 @@ compare_obj <- prepare_compare_set(
     ),
     preclass_level = NULL,
     use_preclass = FALSE)
+```
 
+```{r}
+nestedness_review <- compare_obj$baselga_assoc %>%
+  select(
+    Unit1,
+    Unit2,
+    BEC.sim.min,
+    sorensen_similarity,
+    turnover_dissimilarity,
+    nestedness_dissimilarity,
+    nestedness_fraction,
+    subset_1_in_2,
+    subset_2_in_1,
+    nested_unit,
+    richer_unit,
+    subset_similarity,
+    subset_direction
+  ) %>%
+  arrange(
+    desc(nestedness_dissimilarity),
+    desc(subset_similarity)
+  ) |> distinct()
+
+assocs <- nestedness_review |> filter(BEC.sim.min >=0.8)
+```
+
+```{r ,echo=FALSE, warning=FALSE, message=FALSE}
 compare_set <- compare_obj$params$compare_set
 preclass_level <- compare_obj$params$preclass_level
 #use_preclass <- compare_obj$params$use_preclass
@@ -258,8 +286,5 @@ for(i in seq_along(anal_set)) {
     out_dir = "./review_materials/"
   )
 }
-
-#xx <- results$`CWH-wetfor`$hierarchy$generated_hier
-
 
 ```
