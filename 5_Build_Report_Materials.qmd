@@ -134,12 +134,6 @@ veg.dat <- load_veg_data(veg_file = "./clean_data/Analysis_BECMaster_Veg.rds",
                    veg_combine_tbl = "CorrelationII_Lump")
 
 # For DSO: 
-
-
-# veg.dat <- load_veg_data_DSO(veg_file = "./clean_data/Analysis_BECMaster_Veg.rds",
-#                    veg_combine_db = getOption("bec.lump_db"),
-#                    veg_combine_tbl = "CorrelationII_Lump")
-
 veg.dat <- load_veg_data_DSO(veg_file = "./clean_data/Analysis_BECMaster_Veg.rds",
                              veg_combine_db = getOption("bec.lump_db"),
                              veg_combine_tbl = "CorrelationII_Lump")
@@ -206,8 +200,6 @@ becmaster <- dbConnect(
 plot.env <- dbReadTable(becmaster, "BECMaster_fixing_Env")
 plot.info <- dbReadTable(becmaster, "BECMaster_fixing_Admin") |> rename( BGC = GIS_BGC) |> mutate(BGC = gsub("\\s+", "", BGC))
 
-plot.env <- dbReadTable(becmaster, "BECMaster_fixing_Env")
-plot.info <- dbReadTable(becmaster, "BECMaster_fixing_Admin") |> rename( BGC = GIS_BGC) |> mutate(BGC = gsub("\\s+", "", BGC))
 
 dbDisconnect(becmaster)
 
@@ -345,6 +337,31 @@ su.env <- su.env |>
 alls <- unique(su.class$working_alliance)
 anal.set = "CWH_HwBa_mesic"
 su.anal <- su.class |> filter(working_alliance %in% anal.set)
+
+# See which Alliance is the most complex? 
+line_counts <- BEC.hier %>%
+  filter(!is.na(working_alliance)) %>%
+  distinct(working_alliance, working_association, working_subass) %>%
+  group_by(working_alliance) %>%
+  summarise(
+    n_assoc  = n_distinct(working_association),
+    n_subass = sum(!is.na(working_subass)),
+    n_lines  = 3 + n_assoc + n_subass,
+    .groups  = "drop"
+  ) %>%
+  arrange(desc(n_lines))
+
+# Distribution
+summary(line_counts$n_lines)
+quantile(line_counts$n_lines, c(0.5, 0.75, 0.9, 0.95, 1))
+table(cut(line_counts$n_lines, breaks = c(0, 10, 15, 20, 25, 30, 40, Inf)))
+
+# The longest ones
+head(line_counts, 15)
+
+# Quick histogram
+hist(line_counts$n_lines, breaks = 20,
+     main = "Hierarchy lines per alliance", xlab = "Number of lines")
 ```
 
 ## Hierarchy representation: Testing HmYc moist poor because it has working order/suborder data
