@@ -29,15 +29,35 @@ fig-align: center
 library(tidyverse)
 library(ggtext)
 library(DBI)
+library(readxl)
+library(stringr)
+library(climr)
+library(data.table)
+library(sf)
+library(patchwork)
+library(rnaturalearth)
+library(rnaturalearthdata)
 
 # For test, Alliance = HmYc moist poor
-alliance <- "HmYc moist poor"
+alliance <- "CWH_HwBa_mesic"
+# alliance <- "CWH_HwFdc_mesic"
 
 # Sourced data: 
 source("local_paths_DSO.R")
 
 # Sourced functions: 
-source("_functions/_make_hierarchy_plot_DSO.R")
+source("_functions/_make_hierarchy_text_DSO.R")
+source("_functions/_veg_table_typst_DSO.R")
+source("_functions/_make_meso_plot_DSO.R")
+source("_functions/_make_dist_map_DSO.R")
+source("_functions/_make_aspect_plot_DSO.R")
+source("_functions/_make_climate_radar_DSO.R")
+source("_functions/_draw_alliance_edatope_DSO.R")
+
+source("../BEC_R_working/_functions/_combined_su.R")
+
+# For the map:
+dist_layers <- load_dist_map_layers()
 
 # Required data: 
 becdb <- dbConnect(
@@ -53,61 +73,167 @@ BEC.hier <- dbReadTable(becdb, "tblBEC_Hierarchy_Class") %>%
 
 dbDisconnect(becdb)
 
+becmaster <- dbConnect(
+  odbc::odbc(),
+  .connection_string = paste0(
+    "Driver={Microsoft Access Driver (*.mdb, *.accdb)}; DBQ=",
+    getOption("bec.becmaster"), ";"
+  )
+)
+
+plot.env <- dbReadTable(becmaster, "BECMaster_fixing_Env")
+plot.info <- dbReadTable(becmaster, "BECMaster_fixing_Admin") |> rename( BGC = GIS_BGC) |> mutate(BGC = gsub("\\s+", "", BGC))
+
+
+dbDisconnect(becmaster)
+
+# So far, just loading in everything from 5_Build_Report_Materials.qmd but need to figure out what's extra and what is actually necessary
+# DSO: 
+db <- getOption("db")
+
+su <- rbind(combined_su(db))#, combined_su(db2))
+
+su <- su %>%
+  filter(!grepl("X|unplaced|omit|support|nudum|Ww|!", SiteUnit)) %>%
+  arrange(SiteUnit)
+su2 <- su %>%
+  mutate(SiteUnit = str_replace(SiteUnit, "[abc]$", ""),# ignore phases
+         # SiteUnit = if_else(
+         #   str_detect(SiteUnit, "101"),
+         #   str_replace(SiteUnit, "\\.[123]$", ""), # remove zonal variations
+         SiteUnit
+  ) %>%
+  mutate( SU_Label = str_replace(SiteUnit.orig, "[abc]$", ""))
+
+su.class <- su2 %>%
+  left_join(BEC.hier, by = c("SiteUnit" = "SiteUnit", "SU_Label" = "SU_Label"))
+
+rules <- read.csv("aSMR_Rules_HalfStep_v11_09Dec2019.csv") 
+source("./_functions/add_predictors.R")
+source("./_functions/assign_aSMR.R")
+source("./_functions/add_climate_data.R")
+source("./_functions/calc_solar.R")
+source("./_functions/add_sibec_attributes.R")
+
+
+plot.env2 <- plot.env %>% mutate(Longitude = ifelse(Longitude<0, Longitude, 0-Longitude)) %>% mutate(Date = as_date(Date)) |> 
+  filter(PlotNumber %in% su.class$PlotNumber) |>
+  dplyr::select(PlotNumber, Longitude, Latitude, Elevation, special = Exposure1, rSMR = MoistureRegime, SNR = NutrientRegime, SlopeGradient, Aspect ) 
+plot.info <- plot.info |> dplyr::select(Plot, BECSiteUnit, UserSiteUnit, HumusThickness, BGC)  |> filter(Plot %in% su.class$PlotNumber)
+plot.env2 <- left_join(plot.env2, plot.info, by = c("PlotNumber" = "Plot")) |> filter(!is.na (rSMR))|> 
+  mutate(
+    rSMR = sub("^.*?(\\d+).*$", "\\1", rSMR)) |> 
+  mutate(rSMR = as.numeric(rSMR),
+         SNR = recode(
+           substr(trimws(SNR), 1, 1),
+           "A" = 1L,
+           "B" = 2L,
+           "C" = 3L,
+           "D" = 4L,
+           "E" = 5L,
+           "F" = 6L,
+           .default = NA_integer_
+         ))
+vars <- grep(
+  "^(CMD_an|CMI_an|AHM_an|FFP|Eref_an|PAS_an|DD5_an|DD18_an|PPT|Tmin|MSP|AHM)",
+  list_vars(),
+  value = TRUE
+)
+
+plot.env3 <- add_predictors(
+  data = plot.env2,
+  rules_table = rules,
+  add_asmr = TRUE,
+  vars.choose = vars
+)
+
+
+plot.env3 <- plot.env3 |>
+  left_join(
+    su.class, 
+    by = "PlotNumber")
+
+su.env <- plot.env3 |> rename(assoc = working_association, alliance = working_alliance) |> 
+  filter(!is.na(alliance)) |> arrange(SiteUnit) |> 
+  group_by(SiteUnit, assoc, alliance) |>
+  summarise(
+    PAS_an = mean(PAS_an, na.rm = TRUE),
+    CMD.site = mean(CMD.site, na.rm = TRUE),
+    MSP   = mean(MSP, na.rm = TRUE),
+    aSMR = mean(aSMR, na.rm = TRUE),
+    SNR = mean(SNR, na.rm = TRUE),
+    AHM = mean(AHM, na.rm = TRUE),
+    #lat = mean(lat, na.rm = TRUE),
+    FFP   = mean(FFP, na.rm = TRUE),
+    DD5 = mean(DD5_an, na.rm = TRUE),
+    DD18_an = mean(DD18_an, na.rm = TRUE),
+    Tmin = mean(Tmin_an, na.rm = TRUE),
+    .groups = "drop"
+  )
+
 # ---- Page geometry (US Letter, 0.6in side margins) ----
 # usable width  = 8.5 - 1.2 = 7.3 in
 # left column   = ~4.0 in, right column = ~3.1 in, gutter = ~0.2 in
 # Use these in the fig-width chunk options below.
 ```
 
-```{r title, results='asis'}
-# Title banner (raw Typst so it spans the full page)
-cat("```{=typst}\n")
-cat(sprintf(
-  '#text(size: 20pt, weight: "bold")[%s]\n#v(-2pt)\n#text(size: 11pt, fill: gray)[%s]\n#v(-2pt)\n#line(length: 100%%, stroke: 1pt)\n',
-  "Biogeoclimatic Ecosystem Classification",
-  paste0("Alliance Summary: ", alliance)
-))
-cat("```\n")
-```
+# Biogeoclimatic Ecosystem Classification
 
-```{r hierarchy, results='asis'}
-make_hierarchy_plot("HmYc moist poor", BEC.hier)
-
-```
-
-```{r concept, results='asis'}
-# ~300 word type concept. Replace with text pulled from your database/table.
-type_concept <- paste(rep("Type concept text goes here.", 40), collapse = " ")
-
-cat("**Type Concept**\n\n")
-cat(type_concept, "\n\n")
-```
+**Alliance Summary: `r alliance`**
 
 ```{=typst}
+#v(2pt)
+#line(length: 100%, stroke: 1pt)
+#v(8pt)
+
 #grid(
-  columns: (1.3fr, 1fr),
+  columns: (1.5fr, 1fr),
+  rows: 8.8in,
   column-gutter: 14pt,
   align: top,
 [
 ```
 
+**Type Concept**
+
+```{r concept, results='asis'}
+type_concept <- paste(
+  rep("Type concept text goes here.", 40),
+  collapse = " "
+)
+
+cat(type_concept, "\n\n")
+```
+
 **Vegetation Summary**
 
 ```{r vegsum, results='asis'}
-# Left column (~4.0 in wide).
-# Typst can't render gt tables directly. Options:
-#   - knitr::kable(df) (renders as a native Typst table), or
-#   - gt::gtsave(tbl, "figures/vegsum.png", vwidth = ...) then include the PNG.
-# veg_tbl <- format_veg_table_nostrata(...)
-# knitr::kable(veg_tbl, format = "pipe")
+veg.sum.table <- readxl::read_excel(
+  "./DSO_outputs/test_alliance_CWH_HwBa_mesic.xlsx",
+  sheet = "CWH_HwBa_mesic",
+  col_types = "text"
+)
 
-cat("*Vegetation table placeholder*\n")
+veg_table_typst(veg.sum.table, title = "")
 ```
 
-```{r photo-left, eval = (photo_pos == "left"), out.width="100%", fig.width=4, fig.height=2.6}
-# photo <- magick::image_read("photos/xxx.jpg")
-# plot(photo)
-plot.new(); text(0.5, 0.5, "PHOTO")
+```{=typst}
+#v(1fr)
+```
+
+**Mesoslope Position**
+
+```{r mesoslope}
+#| fig-width: 4.1
+#| fig-height: 1.8
+#| out-width: "100%"
+
+make_meso_plot(
+  alliance,
+  plot.env3,
+  plot.env,
+  text_size = 2.2
+)
 ```
 
 ```{=typst}
@@ -115,22 +241,112 @@ plot.new(); text(0.5, 0.5, "PHOTO")
 [
 ```
 
+```{r distmap}
+#| fig-width: 2.7
+#| fig-height: 2.6
+#| out-width: "100%"
+
+make_dist_map(alliance, plot.env3, dist_layers)
+```
+
 **Climate Summary**
 
-```{r climate, out.width="100%", fig.width=3.1, fig.height=2.6}
-# Replace with your climate plot, e.g. p_climate
-plot.new(); text(0.5, 0.5, "CLIMATE FIG")
+```{r climate}
+#| fig-width: 2.7
+#| fig-height: 2.2
+#| out-width: "100%"
+
+vars <- c(
+  "PAS_an", "CMD.site", "MSP", "Tmin",
+  "AHM", "FFP", "DD5", "DD18_an"
+)
+
+make_climate_radar(
+  alliance,
+  data = su.env,
+  vars = vars,
+  level = "alliance"
+)
 ```
 
 **Soil Moisture / Nutrient Regime**
 
-```{r edatope, out.width="100%", fig.width=3.1, fig.height=2.6}
-# Replace with your edatopic grid, e.g. draw_ss_edatope_DSO(...)
-plot.new(); text(0.5, 0.5, "SMR/SNR FIG")
+```{r edatope}
+#| fig-width: 2.7
+#| fig-height: 2.5
+#| out-width: "100%"
+
+su.plots <- plot.env3 %>%
+  dplyr::select(
+    PlotNumber,
+    SiteUnit,
+    bgc,
+    alliance = working_alliance,
+    assoc = working_association
+  ) %>%
+  dplyr::distinct()
+
+draw_alliance_edatope(
+  plot.env3,
+  su.plots,
+  value = alliance,
+  level = "alliance",
+  total = TRUE
+)
 ```
 
-```{r photo-right, eval = (photo_pos == "right"), out.width="100%", fig.width=3.1, fig.height=2.0}
-plot.new(); text(0.5, 0.5, "PHOTO")
+```{=typst}
+]
+)
+
+#pagebreak()
+
+#grid(
+  columns: (1fr, 1fr),
+  column-gutter: 18pt,
+  align: top,
+[
+```
+
+**Classification Hierarchy**
+
+```{r hierarchy, results='asis'}
+make_hierarchy_text(alliance, BEC.hier)
+```
+
+```{=typst}
+],
+[
+```
+
+```{r similar_alliances, results='asis'}
+# Placeholder: replace with species-composition similarity results
+similar.alliances <- tibble::tibble(
+  Alliance = c(
+    "CWH HwBa mesic",
+    "CWH HwFdc moist",
+    "CWH HwBa moist",
+    "CWH HwCw moist",
+    "CWH FdcHw dry",
+    "CWH FdcHw mesic",
+    "CWH HwBa dry",
+    "CWH HwCw dry",
+    "CWH FdcHw moist",
+    "CWH HwCw mesic"
+  ),
+  Similarity = c(92, 89, 86, 83, 81, 79, 76, 74, 72, 69)
+)
+
+for (i in seq_len(nrow(similar.alliances))) {
+  cat(
+    sprintf(
+      "%d. **%s** — %d%% similarity\n\n",
+      i,
+      similar.alliances$Alliance[i],
+      similar.alliances$Similarity[i]
+    )
+  )
+}
 ```
 
 ```{=typst}
@@ -138,23 +354,12 @@ plot.new(); text(0.5, 0.5, "PHOTO")
 )
 ```
 
-```{r mesoslope-text, results='asis'}
-# Slope / elevation summary line
-# slope_rng <- range(plots$slope, na.rm = TRUE) ; elev_rng <- ...
-cat("**Mesoslope Position**\n\n")
-cat(sprintf("Slope: %s\u2013%s%%  |  Elevation: %s\u2013%s m\n\n", 0, 0, 0, 0))
+**Representative Landscape**
+
+```{=typst}
+#figure(
+  image("test_photo.jpg", width: 100%),
+  caption: [Representative landscape for this alliance],
+)
 ```
 
-```{r mesoslope, out.width="100%", fig.width=7.3, fig.height=2.3}
-# Full-width figure across the bottom
-plot.new(); text(0.5, 0.5, "MESOSLOPE FIG")
-```
-
-```{r photo-back, results='asis', eval = (photo_pos == "back")}
-cat("```{=typst}\n#pagebreak()\n```\n\n")
-cat("**Photo**\n\n")
-```
-
-```{r photo-back-fig, eval = (photo_pos == "back"), out.width="100%", fig.width=7.3, fig.height=5}
-plot.new(); text(0.5, 0.5, "PHOTO")
-```
