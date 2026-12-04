@@ -1,54 +1,40 @@
-make_hierarchy_plot <- function(alliance,
+make_hierarchy_text <- function(alliance,
                                 hier = BEC.hier,
-                                text_size = 4,
-                                row_spacing = 0.1) {
+                                indent_pt = 14,   # indent per level
+                                gap_pt = 2) {     # space between lines
   
-  alliance_labels <- hier %>%
+  al <- hier %>%
     filter(working_alliance == alliance) %>%
     distinct(working_order, working_subord, working_alliance,
              working_association, working_subass)
   
-  if (nrow(alliance_labels) == 0) {
-    stop("No rows found in hierarchy for alliance: ", alliance)
+  if (nrow(al) == 0) stop("No rows found in hierarchy for alliance: ", alliance)
+  
+  # Escape characters that Typst treats as markup
+  esc <- function(x) gsub("([\\\\#$@*_<>\\[\\]`~])", "\\\\\\1", x, perl = TRUE)
+  
+  line <- function(label, value, level) {
+    sprintf('#block(above: 0pt, below: %spt, inset: (left: %spt))[#strong[%s:] %s]',
+            gap_pt, (level - 1) * indent_pt, label, esc(value))
   }
   
-  # Top three levels (Alliance line is bold in full)
-  lbl <- c(
-    paste0("**Order:** ",    alliance_labels$working_order[1]),
-    paste0("**Suborder:** ", alliance_labels$working_subord[1]),
-    paste0("**Alliance:** ",   alliance_labels$working_alliance[1])
+  out <- c(
+    line("Order",    al$working_order[1],    1),
+    line("Suborder", al$working_subord[1],   2),
+    line("Alliance", al$working_alliance[1], 3)
   )
-  lvl <- c(1, 2, 3)
   
-  # Associations and their subassociations
-  for (assoc in unique(alliance_labels$working_association)) {
+  for (assoc in unique(al$working_association)) {
+    out <- c(out, line("Association", assoc, 4))
     
-    lbl <- c(lbl, paste0("**Association:** ", assoc))
-    lvl <- c(lvl, 4)
-    
-    subass <- alliance_labels %>%
+    subass <- al %>%
       filter(working_association == assoc) %>%
       pull(working_subass) %>%
       unique()
     subass <- subass[!is.na(subass)]
     
-    if (length(subass) > 0) {
-      lbl <- c(lbl, paste0("**Subassociation:** ", subass))
-      lvl <- c(lvl, rep(5, length(subass)))
-    }
+    for (s in subass) out <- c(out, line("Subassociation", s, 5))
   }
   
-  plot_data <- data.frame(
-    label = lbl,
-    level = lvl,
-    y = rev(seq(1, by = row_spacing, length.out = length(lbl)))
-  )
-  
-  ggplot(plot_data, aes(x = level, y = y, label = label)) +
-    geom_richtext(fill = NA, label.color = NA, hjust = 0, size = text_size) +
-    scale_x_continuous(breaks = NULL, limits = c(0.5, 12), expand = c(0, 0)) +
-    scale_y_continuous(breaks = NULL, expand = expansion(add = 0.5)) +
-    coord_cartesian(clip = "off") +
-    theme_void() +
-    theme(plot.margin = margin(0, 5, 0, 0))
+  cat("```{=typst}\n", paste(out, collapse = "\n"), "\n```\n", sep = "")
 }
