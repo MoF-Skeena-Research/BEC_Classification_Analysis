@@ -10,7 +10,10 @@ make_meso_plot <- function(value,
                            text_size      = 3.2,    # ~9 pt, matches the report body text
                            save_path      = NULL,   # e.g. "DSO_outputs/CWH_HwBa_mesic_meso.png"
                            width          = 7.3,
-                           height         = 2.3) {
+                           height         = 2.3,
+                           show_env_text = FALSE,    # elevation/slope line under the plot
+                           show_subtitle = FALSE)    # "alliance | n = ..." line above the plot) 
+  {
   
   # ---- 1. Join and clean mesoslope position (does not modify plot.env3 in your session) ----
   dat <- plot.env3 %>%
@@ -94,11 +97,11 @@ make_meso_plot <- function(value,
     geom_text(data = meso_labels,
               aes(x = x, y = 7.3, label = position),
               size = text_size, fontface = "bold") +
-    annotate("richtext", x = 3.5, y = -0.3, label = env_label,
-             fill = NA, label.color = NA, size = text_size) +
+    (if (show_env_text) annotate("richtext", x = 3.5, y = -0.3, label = env_label,
+                                 fill = NA, label.color = NA, size = text_size) else NULL) +
     scale_x_continuous(limits = c(0, 7), expand = c(0, 0)) +
-    scale_y_continuous(limits = c(-0.8, 8), expand = c(0, 0)) +
-    labs(subtitle = paste0(value, " | n = ", n_plots, " plots (", n_classified, " classified)")) +
+    scale_y_continuous(limits = if (show_env_text) c(-0.8, 8) else c(0.2, 7.8), expand = c(0, 0)) +
+    labs(subtitle = if (show_subtitle) paste0(value, " | n = ", n_plots, " plots (", n_classified, " classified)") else NULL) +
     theme_void() +
     theme(plot.margin = margin(5, 5, 5, 5),
           plot.subtitle = element_text(size = text_size * .pt, hjust = 0.5))

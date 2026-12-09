@@ -82,7 +82,7 @@ make_dist_map <- function(alliance,
   
   map_locator <- ggplot() +
     geom_sf(data = layers$bc, fill = "black", colour = "grey30", linewidth = 0.2) +
-    geom_sf(data = map_box, fill = NA, colour = "red", linewidth = 0.6) +
+    geom_sf(data = map_box, fill = NA, colour = "forestgreen", linewidth = 0.6) +
     theme_void()
   
   p + inset_element(map_locator,
