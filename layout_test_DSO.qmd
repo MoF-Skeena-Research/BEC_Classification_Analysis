@@ -4,8 +4,8 @@ format:
   typst:
     papersize: us-letter
     margin:
-      x: 0.6in
-      y: 0.55in
+      x: 0.45in
+      y: 0.35in
     fontsize: 9pt
     toc: false
     number-sections: false
@@ -38,9 +38,13 @@ library(patchwork)
 library(rnaturalearth)
 library(rnaturalearthdata)
 
-# For test, Alliance = HmYc moist poor
+# alliance <- "HmYc moist poor"
 alliance <- "CWH_HwBa_mesic"
 # alliance <- "CWH_HwFdc_mesic"
+# alliance <- "CWH-deercabbagebogs"
+# alliance <- "HmBl rich"
+# alliance <- "CWHxs_mesic"
+# alliance <- "CWHv_poor moist-wet"
 
 # Sourced data: 
 source("local_paths_DSO.R")
@@ -54,7 +58,7 @@ source("_functions/_make_aspect_plot_DSO.R")
 source("_functions/_make_climate_radar_DSO.R")
 source("_functions/_draw_alliance_edatope_DSO.R")
 source("_functions/_make_env_summary_DSO.R")
-source("_functions/_make_climate_scatter_DSO.R")
+source("_functions/_make_climate_summary_DSO.R")
 
 source("../BEC_R_working/_functions/_combined_su.R")
 
@@ -200,7 +204,6 @@ cat("```{=typst}\n",
 ```{=typst}
 #grid(
   columns: (1.5fr, 1fr),
-  rows: 6.4in,
   column-gutter: 14pt,
   align: top,
 [
@@ -220,7 +223,24 @@ cat(type_concept, "\n\n")
 **Vegetation Summary**
 
 ```{r vegsum, results='asis'}
+# taxon.lifeform <- readxl::read_excel(getOption("species_list")) %>%
+#   dplyr::select(Code, ScientificName, EnglishName, Lifeform) %>%
+#   dplyr::distinct()
+# 
+# # Select units = NULL for all units, and total = FALSE if you want the site-series level breakdown. Maybe change minconstancy from 50 to something lower if going for an alliance-level summary?
+# export_vegsum_workbook(units = "CWH_HwFdc_mesic",
+#                        total = TRUE,
+#                        minconstancy = 25,
+#                        out_file = "./DSO_outputs/test_alliance_CWH_HwFdc_mesic.xlsx")
+
+# path <- "./DSO_outputs/test_alliance_CWH_HwFdc_mesic.xlsx"
 path <- "./DSO_outputs/test_alliance_CWH_HwBa_mesic.xlsx"
+# path <- "./DSO_outputs/test_alliance_CWH_HmYc_moist_poor.xlsx"
+# path <- "./DSO_outputs/test_alliance_CWH-deercabbagebogs.xlsx"
+# path <- "./DSO_outputs/test_alliance_CWH-HmBl_rich.xlsx"
+# path <- "./DSO_outputs/test_alliance_CWHxs_mesic.xlsx"
+# path <- "./DSO_outputs/test_alliance_CWHv_poor_moist-wet.xlsx"
+
 veg.sum.table <- read_vegsum_edit(alliance, path, "Symbols")
 veg.raw       <- read_vegsum_edit(alliance, path, "Raw")
 
@@ -236,43 +256,55 @@ veg_table_typst(veg.sum.table, raw = veg.raw, display = "numbers")   # or displa
 ```{r distmap}
 #| fig-width: 2.7
 #| fig-height: 2.6
-#| out-width: "100%"
+#| out-width: "2.7in"
 
-make_dist_map(alliance, plot.env3, dist_layers)
+make_dist_map(
+  alliance,
+  plot.env3,
+  dist_layers,
+  map_ratio = 2.7 / 2.6
+)
 ```
 
 **Climate Summary**
 
 ```{r climate}
 #| fig-width: 2.7
-#| fig-height: 2.0
-#| out-width: "100%"
-make_climate_scatter(alliance, plot.env3, text_size = 6, point_size = 0.8)
+#| fig-height: 3.1
+#| out-width: "2.7in"
+make_climate_summary(alliance, plot.env3,
+                     vars = c(CMD.site = "CMD (mm)",
+                              Tmin_wt  = "Tmin wt (\u00b0C)"),
+                     text_size = 6)
 ```
 
 ```{=typst}
 ]
 )
-#v(4pt)
+#v(6pt)
+#block(breakable: false)[
 ```
 
 **Environmental Summary**
 
 ```{=typst}
-#v(2pt)
+#v(-8pt)
 #grid(
-  columns: (1fr, 1.65in),
-  column-gutter: 12pt,
+  columns: (1.5fr, 1fr),
+  column-gutter: 14pt,
   align: left + top,
 [
 ```
 
 ```{r envsummary}
-#| fig-width: 5.4
-#| fig-height: 2.0
-#| out-width: "100%"
-make_env_summary(alliance, plot.env3, plot.env,
-                 heights = c(1.5, 1), text_size = 6, meso_text = 1.8)
+#| fig-width: 3.9
+#| fig-height: 2.2
+#| out-width: "3.9in"
+make_env_summary(alliance, plot.env3, plot.env)
+```
+
+```{=typst}
+#text(size: 6pt, fill: luma(30%))[Green: plots in this alliance (dot = median, lines = interquartile range). Grey band: interquartile range of all plots; dashed line: mean of all plots.]
 ```
 
 ```{=typst}
@@ -281,24 +313,28 @@ make_env_summary(alliance, plot.env3, plot.env,
 ```
 
 ```{r edatope}
-#| fig-width: 1.6
-#| fig-height: 2.0
-#| out-width: "100%"
+#| fig-width: 2.7
+#| fig-height: 2.8
+#| fig-align: center
+#| out-width: "2.7in"
 su.plots <- plot.env3 %>%
   dplyr::select(PlotNumber, SiteUnit, bgc,
                 alliance = working_alliance, assoc = working_association) %>%
   dplyr::distinct()
 
 draw_alliance_edatope(plot.env3, su.plots, value = alliance,
-                      level = "alliance", total = TRUE)
+                      level = "alliance", total = TRUE,
+                      text_size = 9, tile_text = 3.2)
 ```
+
 
 ```{=typst}
 ]
 )
+#v(2pt)
+]
 
 #pagebreak()
-
 ```
 
 **Classification Hierarchy**
@@ -312,7 +348,7 @@ make_hierarchy_text(alliance, BEC.hier)
 ```{=typst}
 #figure(
   image("test_photo.jpg", width: 70%),
-  caption: [Representative landscape for this alliance],
+  caption: [Placeholder of a representative landscape for this alliance],
 )
 ```
 
