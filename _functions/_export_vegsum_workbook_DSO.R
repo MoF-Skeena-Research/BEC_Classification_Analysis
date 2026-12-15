@@ -97,9 +97,11 @@ export_vegsum_workbook <- function(level_col  = "working_alliance",
       }
       
       plot_su <- distinct(plot_su)
+      message("  plots in unit: ", nrow(plot_su))
       
       veg.dat.unit <- veg.dat2 %>%
         filter(PlotNumber %in% plot_su$PlotNumber)
+      message("  veg rows for those plots: ", nrow(veg.dat.unit))
       
       vegSum <- create_veg_sum_all(
         vdat = copy(veg.dat.unit),
@@ -108,6 +110,7 @@ export_vegsum_workbook <- function(level_col  = "working_alliance",
         noiseconstancy = noiseconstancy,
         strata.by = "Lifeform"
       )
+      message("  vegSum rows: ", nrow(vegSum))
       
       # Preserve the numeric summary
       vegSum_raw <- data.table::copy(vegSum)
@@ -143,6 +146,7 @@ export_vegsum_workbook <- function(level_col  = "working_alliance",
         spp = taxon.lifeform,
         reorder_units = NULL
       )
+      message("  symbols table: ", nrow(veg.sum.table), " x ", ncol(veg.sum.table))
       
       # Sheet names
       sheet_base <- str_sub(

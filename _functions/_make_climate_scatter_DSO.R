@@ -1,3 +1,6 @@
+library(dplyr)
+library(ggplot2)
+
 make_climate_scatter <- function(alliance,
                                  data,                                # plot.env3
                                  level       = "working_alliance",
@@ -31,11 +34,4 @@ make_climate_scatter <- function(alliance,
           axis.text         = element_text(size = text_size),
           aspect.ratio      = 1,
           plot.margin       = margin(2, 2, 2, 2))
-}
-
-make_climate_summary <- function(alliance, plot.env3, su.env, vars,
-                                 widths = c(1.25, 1)) {
-  radar   <- make_climate_radar(alliance, data = su.env, vars = vars, level = "alliance")
-  scatter <- make_climate_scatter(alliance, plot.env3)
-  radar + scatter + plot_layout(widths = widths)
 }

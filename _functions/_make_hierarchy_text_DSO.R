@@ -1,4 +1,3 @@
-
 make_hierarchy_text <- function(alliance,
                                 hier = BEC.hier,
                                 indent_pt = 14,
@@ -20,23 +19,22 @@ make_hierarchy_text <- function(alliance,
   selected_order <- al$working_order[1]
   selected_suborder <- al$working_subord[1]
   
-  # Get every Alliance and its Associations/Subassociations
-  # within the selected Working suborder
+  # Get all Alliances in the selected suborder
   suborder_hier <- hier %>%
     filter(
       working_order == selected_order,
       working_subord == selected_suborder
     ) %>%
-    distinct(
-      working_alliance,
-      working_association,
-      working_subass
-    ) %>%
-    arrange(
-      working_alliance,
-      working_association,
-      working_subass
-    )
+    distinct(working_alliance, working_association) %>%
+    filter(!is.na(working_alliance))
+  
+  # Put the selected Alliance first
+  other_alliances <- sort(setdiff(
+    unique(suborder_hier$working_alliance),
+    alliance
+  ))
+  
+  alliance_order <- c(alliance, other_alliances)
   
   # Escape characters that Typst treats as markup
   esc <- function(x) {
@@ -44,7 +42,15 @@ make_hierarchy_text <- function(alliance,
   }
   
   # Format each hierarchy line
-  line <- function(label, value, level, highlight = FALSE) {
+  line <- function(label, value, level,
+                   highlight = FALSE,
+                   left_override = NULL) {
+    
+    left <- if (is.null(left_override)) {
+      (level - 1) * indent_pt
+    } else {
+      left_override
+    }
     
     value_text <- if (highlight) {
       sprintf(
@@ -58,12 +64,8 @@ make_hierarchy_text <- function(alliance,
     sprintf(
       '#block(above: 0pt, below: %spt, inset: (left: %spt))[%s]',
       gap_pt,
-      (level - 1) * indent_pt,
-      if (label == "") {
-        value_text
-      } else {
-        sprintf("#strong[%s:] %s", label, value_text)
-      }
+      left,
+      sprintf("#strong[%s:] %s", label, value_text)
     )
   }
   
@@ -74,56 +76,51 @@ make_hierarchy_text <- function(alliance,
     line("Working suborder", selected_suborder, 2)
   )
   
-  # Add all Alliances within the selected Working suborder
-  for (a in unique(suborder_hier$working_alliance)) {
+  # Add Alliances
+  for (a in alliance_order) {
     
-    if (is.na(a)) next
-    
-    # Open a box around the selected Alliance and its children
     if (a == alliance) {
+      
+      # Open highlighted box
       out <- c(
         out,
         '#block(width: 100%, fill: rgb("#228B22").transparentize(90%), stroke: rgb("#228B22"), radius: 3pt, inset: 6pt)['
       )
-    }
-    
-    # Alliance heading
-    out <- c(
-      out,
-      line("Alliance", a, 3, highlight = (a == alliance))
-    )
-    
-    # Associations belonging to this Alliance
-    associations <- suborder_hier %>%
-      filter(working_alliance == a) %>%
-      pull(working_association) %>%
-      unique()
-    
-    associations <- associations[!is.na(associations)]
-    
-    for (assoc in associations) {
       
-      out <- c(out, line("Association", assoc, 4))
+      # Compensate for the box's 6pt inset so this Alliance
+      # aligns with the other Alliance headings
+      out <- c(
+        out,
+        line(
+          "Alliance", a, 3,
+          highlight = TRUE,
+          left_override = 2 * indent_pt - 6
+        )
+      )
       
-      # Subassociations belonging to this Association
-      subass <- suborder_hier %>%
-        filter(
-          working_alliance == a,
-          working_association == assoc
-        ) %>%
-        pull(working_subass) %>%
+      # Show Associations only for the selected Alliance
+      associations <- suborder_hier %>%
+        filter(working_alliance == a) %>%
+        pull(working_association) %>%
         unique()
       
-      subass <- subass[!is.na(subass)]
+      associations <- associations[!is.na(associations)]
+      associations <- sort(associations)
       
-      for (s in subass) {
-        out <- c(out, line("Subassociation", s, 5))
+      for (assoc in associations) {
+        out <- c(out, line("Association", assoc, 4))
       }
-    }
-    
-    # Close the box after the selected Alliance's children
-    if (a == alliance) {
+      
+      # Close highlighted box
       out <- c(out, "]")
+      
+    } else {
+      
+      # Other Alliances: no Associations or Subassociations
+      out <- c(
+        out,
+        line("Alliance", a, 3)
+      )
     }
   }
   

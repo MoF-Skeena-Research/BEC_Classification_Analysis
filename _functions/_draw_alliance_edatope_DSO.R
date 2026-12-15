@@ -19,87 +19,72 @@
 #                   assoc    = working_association) %>%
 #     dplyr::distinct()
 
-draw_alliance_edatope <- function(plot.env3, su, value, level = "bgc", total = FALSE) {   # <-- CHANGED (plot.env -> plot.env3; bgc.choose -> value + level; added total)
+draw_alliance_edatope <- function(plot.env3, su, value,
+                                  level     = "bgc",
+                                  total     = FALSE,
+                                  smr_col   = "aSMR",                    # "aSMR" (modelled) or "rSMR" (field-assessed)
+                                  smr_round = c("nearest", "floor"),     # how half-steps (e.g. 3.5) are placed on the grid
+                                  smr_lab   = "Soil Moisture Regime",    # "Actual Soil Moisture Regime" if you prefer
+                                  snr_lab   = "Soil Nutrient Regime",
+                                  fixed     = TRUE,                     # TRUE = square tiles (leaves white space)
+                                  tile_text = 2.3,                       # mm, about 6.5 pt
+                                  text_size = 7) {
   
-  su2 <- su %>%
-    dplyr::filter(.data[[level]] == value)                           # <-- CHANGED (was: bgc == bgc.choose)
+  smr_round <- match.arg(smr_round)
+  if (!smr_col %in% names(plot.env3)) stop("Column not found in plot.env3: ", smr_col)
   
-  if (total) {                                                       # <-- CHANGED (new block: alliance-wide total)
+  su2 <- su %>% dplyr::filter(.data[[level]] == .env$value)
+  
+  if (total) {
     su2 <- su2 %>%
       dplyr::distinct(PlotNumber) %>%
       dplyr::mutate(SiteUnit = paste0(value, " (all site series)"))
   }
   
-  edatopic <- plot.env3 %>%                                          # <-- CHANGED (plot.env -> plot.env3)
-    dplyr::select(PlotNumber, rSMR, SNR) %>%                         # <-- CHANGED (plot.env3 already uses these names)
-    dplyr::mutate(SNR = c("A","B","C","D","E")[as.numeric(SNR)]) %>%  # <-- CHANGED (new line: SNR 1-5 -> A-E)
+  # Plot-level moisture (as whole steps 0-8) and nutrient (A-E) classes
+  edatopic <- plot.env3 %>%
+    dplyr::transmute(
+      PlotNumber,
+      rSMR = suppressWarnings(as.numeric(.data[[smr_col]])),
+      SNR  = c("A", "B", "C", "D", "E")[as.numeric(SNR)]     # SNR 6 has no letter, counted as missing
+    ) %>%
+    dplyr::mutate(rSMR = if (smr_round == "nearest") floor(rSMR + 0.5) else floor(rSMR)) %>%
     dplyr::distinct()
   
-  su.edatopic <- su2 %>%
-    dplyr::left_join(edatopic, by = "PlotNumber") %>%                # <-- CHANGED (added by =)
-    dplyr::mutate(
-      rSMR = gsub("[+-]", "", as.character(rSMR)),
-      SNR  = gsub("[+-]", "", as.character(SNR))
-    )
-  missing_summary <- su.edatopic %>%
-    dplyr::group_by(SiteUnit) %>%
-    dplyr::summarise(
-      n_total = dplyr::n(),
-      n_missing = sum(is.na(rSMR) | is.na(SNR)),
-      n_complete = sum(!is.na(rSMR) & !is.na(SNR)),
-      .groups = "drop"
-    )
-  bgc_working <- su.edatopic %>%
+  bgc_working <- su2 %>%
+    dplyr::left_join(edatopic, by = "PlotNumber") %>%
     dplyr::filter(!is.na(rSMR), !is.na(SNR)) %>%
-    dplyr::select(-PlotNumber) %>%
-    dplyr::mutate(edatope = paste0(rSMR, SNR)) %>%
-    dplyr::group_by(SiteUnit, edatope) %>%
-    dplyr::mutate(edatopic = length(edatope)) %>%
-    dplyr::distinct() %>%
-    dplyr::ungroup()
+    dplyr::mutate(rSMR = as.character(rSMR), edatope = paste0(rSMR, SNR)) %>%
+    dplyr::count(SiteUnit, rSMR, SNR, edatope, name = "edatopic")
   
-  su.unique <- unique(bgc_working$SiteUnit)
-  
-  good_snr <- c("A","B","C","D","E")
-  good_smr <- c(0:8)
+  good_snr <- c("A", "B", "C", "D", "E")
+  good_smr <- 0:8
   
   su_tables <- list()
   
-  for (su.choose in su.unique) {
+  for (su.choose in unique(bgc_working$SiteUnit)) {
     
     edatopic_default <- expand.grid(SNR = good_snr, rSMR = good_smr) %>%
       as.data.frame() %>%
-      dplyr::mutate(
-        SiteUnit = su.choose,
-        # bgc = bgc.choose,                                          # <-- CHANGED (line removed; bgc.choose no longer exists)
-        edatope = paste0(rSMR, SNR),
-        edatopic = 0
-      ) %>%
-      dplyr::mutate(rSMR = as.character(rSMR))
+      dplyr::mutate(SiteUnit = su.choose,
+                    edatope  = paste0(rSMR, SNR),
+                    edatopic = 0L,
+                    rSMR     = as.character(rSMR))
     
     su_working <- bgc_working %>%
-      dplyr::filter(SiteUnit == su.choose) %>%
-      dplyr::filter(SNR %in% good_snr, rSMR %in% good_smr) %>%
+      dplyr::filter(SiteUnit == su.choose, SNR %in% good_snr, rSMR %in% good_smr) %>%
       dplyr::mutate(edatopic = as.integer(edatopic)) %>%
-      dplyr::select(SiteUnit, SNR, rSMR, edatope, edatopic) %>%      # <-- CHANGED (removed bgc so columns match edatopic_default)
+      dplyr::select(SiteUnit, SNR, rSMR, edatope, edatopic) %>%
       rbind(edatopic_default) %>%
       dplyr::group_by(edatope) %>%
-      dplyr::slice_max(edatopic, n = 1) %>%
+      dplyr::slice_max(edatopic, n = 1, with_ties = FALSE) %>%
       dplyr::ungroup() %>%
       dplyr::select(rSMR, SNR, edatopic) %>%
       tidyr::spread(SNR, edatopic) %>%
-      dplyr::arrange(rSMR) %>%
+      dplyr::arrange(as.numeric(rSMR)) %>%
       tibble::column_to_rownames("rSMR")
     
     su_working[su_working == 0] <- ""
-    
-    n_missing <- missing_summary %>%
-      dplyr::filter(SiteUnit == su.choose) %>%
-      dplyr::pull(n_missing)
-    
-    n_complete <- missing_summary %>%
-      dplyr::filter(SiteUnit == su.choose) %>%
-      dplyr::pull(n_complete)
     
     p <- ggplot(
       su_working %>%
@@ -107,41 +92,28 @@ draw_alliance_edatope <- function(plot.env3, su, value, level = "bgc", total = F
         tidyr::pivot_longer(-rSMR, names_to = "SNR", values_to = "value"),
       aes(x = SNR, y = rSMR, fill = as.numeric(value))
     ) +
-      geom_tile(color = "black") +
-      geom_text(aes(label = ifelse(value == "", "", value)), size = 2.5) +
+      geom_tile(color = "black", linewidth = 0.25) +
+      geom_text(aes(label = value), size = tile_text) +
       scale_fill_gradient(low = "white", high = "steelblue", na.value = "white") +
-      scale_x_discrete(drop = FALSE, limits = c("A","B","C","D","E")) +
-      scale_y_discrete(drop = FALSE, limits = rev(as.character(0:8))) +
-      coord_fixed() +
-      labs(title = NULL, subtitle = NULL,
-           x = "Soil Nutrient Regime",
-           y = "Soil Moisture Regime") +
-      theme_minimal(base_size = 8) +
-      theme(
-        legend.position = "none",
-        panel.grid = element_blank(),
-        plot.title = element_text(hjust = 0.5, size = 8),
-        axis.title = element_text(size = 7),
-        plot.margin = margin(2, 2, 2, 2),
-        axis.text = element_text(size = 6)
-      )
+      scale_x_discrete(drop = FALSE, limits = good_snr, position = "bottom") +
+      scale_y_discrete(drop = FALSE, limits = rev(as.character(good_smr))) +
+      (if (fixed) coord_fixed() else NULL) +
+      labs(x = snr_lab, y = smr_lab) +
+      theme_minimal(base_size = text_size) +
+      theme(legend.position = "none",
+            panel.grid      = element_blank(),
+            axis.title      = element_text(size = text_size, face = "bold"),
+            axis.title.x    = element_text(size = text_size, face = "bold", margin = margin(t = 2)),
+            axis.title.y    = element_text(size = text_size, face = "bold", margin = margin(r = 2)),
+            axis.text       = element_text(size = text_size - 1),
+            plot.margin     = margin(0, 2, 0, 0))
     
     su_tables[[length(su_tables) + 1]] <- p
-    
-    
   }
   
-  # layout
   if (length(su_tables) == 0) return(NULL)
-  library(patchwork)
   
-  n <- length(su_tables)
-  ncol <- min(4, n)                                                  # <-- CHANGED (was: ncol <- 4)
-  nrow <- ceiling(n/ncol)
-  
-  wrap_plots(su_tables, ncol = ncol) +
-    plot_layout(
-      widths = rep(1, ncol),
-      heights = rep(1, nrow)
-    ) 
+  n    <- length(su_tables)
+  ncol <- min(4, n)
+  patchwork::wrap_plots(su_tables, ncol = ncol)
 }
