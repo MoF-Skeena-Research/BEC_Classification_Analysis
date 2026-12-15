@@ -638,19 +638,19 @@ map_final <- map_plots +
 #### DSO new veg summary:  
 # Step 1: Export veg summary to edit. Get edits from people. 
 
-taxon.lifeform <- read_excel(getOption("species_list")) %>%
+taxon.lifeform <- readxl::read_excel(getOption("species_list")) %>%
   dplyr::select(Code, ScientificName, EnglishName, Lifeform) %>%
   dplyr::distinct()
 
 # Select units = NULL for all units, and total = FALSE if you want the site-series level breakdown. Maybe change minconstancy from 50 to something lower if going for an alliance-level summary? 
-export_vegsum_workbook(units = "CWH_HwBa_mesic", 
+export_vegsum_workbook(units = "HmYc moist poor", 
                        total = TRUE,
-                       minconstancy = 25,
-                       out_file = "./DSO_outputs/test_alliance_CWH_HwBa_mesic.xlsx")
+                       minconstancy = 50,
+                       out_file = "./DSO_outputs/test_alliance_CWH_HmYc_moist_poor.xlsx")
 
 # Step 2: Read edits into this script. *** Change this to something that loops through the editted versions with some sort of common handle or ending in the file name.
-veg.raw.table <- readxl::read_excel("./DSO_outputs/test_alliance_CWH_HwBa_mesic.xlsx",
-                                    sheet = "CWH_HwBa_mesic_Raw",
+veg.raw.table <- readxl::read_excel("./DSO_outputs/test_alliance_CWH_HwFdc_mesic.xlsx",
+                                    sheet = "CWH_HwFdc_mesic_Raw",
                                     col_types = "text")
 
 # # Step 3: Display results in Quarto to add to scripted summary report. 
@@ -658,7 +658,6 @@ veg.raw.table <- readxl::read_excel("./DSO_outputs/test_alliance_CWH_HwBa_mesic.
 
 # How long does the veg summary need to be, by Alliance?
 
-# How long does the vegetation summary need to be, by Alliance?
 
 count_vegsum_rows_by_constancy <- function(
     level_col = "working_alliance",
@@ -691,7 +690,7 @@ count_vegsum_rows_by_constancy <- function(
     u <- units[i]
     message("Counting: ", u)
 
-    # Prepare plot-to-unit relationships
+    # Prepare plot-to-SiteUnit relationships
     plot_su <- plots %>%
       filter(grp == u) %>%
       transmute(
@@ -715,45 +714,45 @@ count_vegsum_rows_by_constancy <- function(
     veg.dat.unit <- veg.dat2 %>%
       filter(PlotNumber %in% plot_su$PlotNumber)
 
-    # Calculate numeric summaries without constancy filtering
-    vegSum <- create_veg_sum_all(
-      vdat = data.table::copy(veg.dat.unit),
-      siteUnits = plot_su,
-      minconstancy = 0,
-      noiseconstancy = 0,
-      strata.by = "Lifeform",
-      minimportance = 0
+    # Calculate row counts at each constancy threshold
+    counts <- vapply(
+      thresholds,
+      function(th) {
+
+        message("  Minimum constancy: ", th, "%")
+
+        # Use the same summary function and filtering as the export
+        vegSum <- create_veg_sum_all(
+          vdat = data.table::copy(veg.dat.unit),
+          siteUnits = plot_su,
+          minconstancy = th,
+          noiseconstancy = noiseconstancy,
+          strata.by = "Lifeform"
+        )
+
+        # No species retained
+        if (nrow(vegSum) == 0) {
+          return(0L)
+        }
+
+        # Format exactly as in the exported Symbols worksheet
+        veg.sum.table <- format_veg_table_nostrata(
+          vsum = data.table::copy(vegSum),
+          spp = taxon.lifeform,
+          reorder_units = NULL
+        )
+
+        # First row contains plot counts, not species
+        nrow(veg.sum.table) - 1L
+      },
+      integer(1)
     )
 
-    # Apply noise constancy filter to individual SiteUnit rows
-    vegSum <- vegSum[Constancy > noiseconstancy]
-
-    # Maximum remaining constancy for each species
-    if (nrow(vegSum) > 0) {
-      species_constancy <- vegSum[
-        ,
-        .(MaxConstancy = max(Constancy, na.rm = TRUE)),
-        by = Species
-      ]
-
-      # Count species exceeding each threshold
-      counts <- vapply(
-        thresholds,
-        function(th) {
-          sum(species_constancy$MaxConstancy > th)
-        },
-        integer(1)
-      )
-
-    } else {
-      counts <- integer(length(thresholds))
-    }
-
-    # Store results for this Alliance
+    # Store results
     result <- tibble::tibble(Alliance = u)
 
     for (j in seq_along(thresholds)) {
-      result[[paste0(">", thresholds[j], "%")]] <- counts[j]
+      result[[paste0(">=", thresholds[j], "%")]] <- counts[j]
     }
 
     results[[i]] <- result
@@ -762,11 +761,11 @@ count_vegsum_rows_by_constancy <- function(
   dplyr::bind_rows(results)
 }
 
-# Run it
-vegsum_counts <- count_vegsum_rows_by_constancy()
 
-vegsum_counts
-
+vegsum_counts_total <- count_vegsum_rows_by_constancy(
+  total = TRUE,
+  thresholds = 50
+)
 ```
 
 
