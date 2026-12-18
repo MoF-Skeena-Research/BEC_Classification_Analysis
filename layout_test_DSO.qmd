@@ -59,6 +59,7 @@ source("_functions/_make_climate_radar_DSO.R")
 source("_functions/_draw_alliance_edatope_DSO.R")
 source("_functions/_make_env_summary_DSO.R")
 source("_functions/_make_climate_summary_DSO.R")
+source("_functions/_make_siteunit_table_DSO.R")
 
 source("../BEC_R_working/_functions/_combined_su.R")
 
@@ -343,12 +344,37 @@ draw_alliance_edatope(plot.env3, su.plots, value = alliance,
 make_hierarchy_text(alliance, BEC.hier)
 ```
 
+```{=typst}
+#grid(
+  columns: (1fr, 1.5in),
+  column-gutter: 12pt,
+  align: top,
+[
+```
+
 **Landscape Photo**
 
 ```{=typst}
 #figure(
-  image("test_photo.jpg", width: 70%),
-  caption: [Placeholder of a representative landscape for this alliance],
+  image("test_photo.jpg", width: 100%),
+  caption: [Representative landscape for this alliance],
+)
+```
+
+```{=typst}
+],
+[
+```
+
+**Site Units**
+
+```{r siteunits, results='asis'}
+su_tbl <- make_siteunit_table(alliance, BEC.hier, plot.env3)
+siteunit_list_typst(su_tbl, title = NULL)
+```
+
+```{=typst}
+]
 )
 ```
 
