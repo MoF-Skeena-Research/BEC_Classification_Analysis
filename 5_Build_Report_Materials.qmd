@@ -230,7 +230,13 @@ su.class <- su2 %>%
 
 # Note: Update rules to updated rules 
 ```{r prep env data}
-rules <- read.csv("aSMR_Rules_HalfStep_v11_09Dec2019.csv") 
+rules <- read.csv("inputs/aSMR_Rules_HalfStep_v13_23June2025.csv")
+
+rules <- rules %>%
+  dplyr::transmute(SMRLevel   = as.numeric(gsub("[^0-9.]", "", rSMR)),   
+                   CMD_range  = CMD,
+                   aSMR       = aSMR)
+
 source("./_functions/add_predictors.R")
 source("./_functions/assign_aSMR.R")
 source("./_functions/add_climate_data.R")
@@ -1005,6 +1011,479 @@ ggplot(scores, aes(PC1, PC2)) +
   theme_bw()
 ```
 
+## Climate summary - with climatic amplitude? 
+```{r}
+climate_points <- plot.env3 %>%
+  select(
+    id = PlotNumber,
+    lon = Longitude,
+    lat = Latitude,
+    elev = Elevation
+  ) %>%
+  distinct()
+
+climate_extra <- downscale(
+  xyz = climate_points,
+  obs_periods = "2001_2020",
+  vars = c(
+    "MCMT",
+    "MWMT",
+    "Tave_01", "Tave_02", "Tave_03",
+    "Tave_04", "Tave_05", "Tave_06",
+    "Tave_07", "Tave_08", "Tave_09",
+    "Tave_10", "Tave_11", "Tave_12",
+    "EMT",
+    "EXT"
+  ),
+  db_option = "local"
+)
+
+climate_extra <- climate_extra |> 
+  dplyr::filter(PERIOD == "1961_1990")
+
+
+# Calculate monthly temperature indices
+climate_extra <- climate_extra %>%
+  mutate(
+    n_months_gt10 = rowSums(
+      across(all_of(sprintf("Tave_%02d", 1:12)), ~ .x > 10),
+      na.rm = TRUE
+    ),
+    n_months_le0 = rowSums(
+      across(all_of(sprintf("Tave_%02d", 1:12)), ~ .x <= 0),
+      na.rm = TRUE
+    )
+  )
+
+# Join the new indices to plot.env3
+plot.env3 <- plot.env3 %>%
+  left_join(
+    climate_extra,
+    by = c("PlotNumber" = "id")
+  )
+
+# Check elevations?
+ggplot(plot.env[plot.env$Zone %in% c("ESSF", "SWB"), ], aes(x = Zone, y = Elevation)) +
+  geom_boxplot() + 
+  theme_bw()
+
+plot.env %>%
+  filter(Zone %in% c("ESSF", "SWB")) |> 
+  group_by(Zone) |> 
+  summarise(
+    mean = mean(Elevation, na.rm = TRUE),
+    median = median(Elevation, na.rm = TRUE),
+    IQR = IQR(Elevation, na.rm = TRUE),
+    Q1 = quantile(Elevation, 0.25, na.rm = TRUE),
+    Q3 = quantile(Elevation, 0.75, na.rm = TRUE)
+  )
+
+plot.env3 %>%
+  filter(bec_zone %in% c("ESSF", "SWB")) %>%
+  group_by(bec_zone) %>%
+  summarise(
+    n = sum(!is.na(PAS_an)),
+    mean = mean(PAS_an, na.rm = TRUE),
+    median = median(PAS_an, na.rm = TRUE),
+    IQR = IQR(PAS_an, na.rm = TRUE),
+    Q1 = quantile(PAS_an, 0.25, na.rm = TRUE),
+    Q3 = quantile(PAS_an, 0.75, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+# Classification thresholds
+elev_split <- 1450  # metres
+pas_split <- 450       # mm of precipitation as snow
+
+plot.env3 <- plot.env3 %>%
+  mutate(
+    amplitude = case_when(
+
+      # 1. Semiarid
+      # Moisture deficit overrides temperature classes
+      CMD_an > 400 & MAT <= 18 ~
+        "Semiarid",
+
+      # 2. Alpine tundra
+      # Cold summers and at least 7 freezing months
+      MWMT > 0 &
+        MWMT <= 10 &
+        n_months_le0 >= 7 ~
+        "Alpine tundra",
+
+      # 3. Montane boreal (ESSF-like)
+      # Cold boreal climate with high elevation OR snowfall
+      MCMT <= -3 &
+        MWMT > 10 &
+        n_months_gt10 <= 4 &
+        (Elevation > elev_split |
+         PAS_an > pas_split) ~
+        "Montane boreal",
+
+      # 4. Subalpine boreal (SWB-like)
+      # Cold boreal climate with lower elevation AND snowfall
+      MCMT <= -3 &
+        MWMT > 10 &
+        n_months_gt10 <= 4 &
+        Elevation <= elev_split &
+        PAS_an <= pas_split ~
+        "Subalpine boreal",
+
+      # 5. Remaining cold boreal plots
+      # Default to Montane boreal
+      MCMT <= -3 &
+        MWMT > 10 &
+        n_months_gt10 <= 4 ~
+        "Montane boreal",
+
+      # 6. Temperate
+      # More than 4 months above 10°C
+      MCMT <= -3 &
+        MWMT > 10 &
+        n_months_gt10 > 4 ~
+        "Temperate",
+
+      # 7. Mesothermal
+      # Mild winter climate
+      MCMT > -3 &
+        MCMT <= 18 &
+        MWMT > 10 ~
+        "Mesothermal",
+
+      TRUE ~ NA_character_
+    ),
+
+    # Set factor order for plotting
+    amplitude = factor(
+      amplitude,
+      levels = c(
+        "Alpine tundra",
+        "Subalpine boreal",
+        "Montane boreal",
+        "Temperate",
+        "Mesothermal",
+        "Semiarid"
+      )
+    )
+  )
+
+# Check classification totals
+table(plot.env3$amplitude, useNA = "ifany")
+
+# Extract BEC zone if not already present
+plot.env3 <- plot.env3 %>%
+  mutate(
+    bec_zone = sub("^([A-Z]+).*", "\\1", BGC)
+  )
+
+# Percentage of each BEC zone assigned to each amplitude
+bec_amplitude_pct <- plot.env3 %>%
+  filter(
+    bec_zone %in% c(
+      "AT", "ESSF", "SWB", "MS",
+      "SBS", "SBPS", "ICH",
+      "CWH", "CDF", "BG", "PP"
+    )
+  ) %>%
+  count(bec_zone, amplitude) %>%
+  group_by(bec_zone) %>%
+  mutate(
+    pct = round(100 * n / sum(n), 1)
+  ) %>%
+  ungroup() %>%
+  select(bec_zone, amplitude, pct) %>%
+  pivot_wider(
+    names_from = amplitude,
+    values_from = pct,
+    values_fill = 0
+  )
+
+# View results
+print(bec_amplitude_pct, width = Inf)
+
+plot.env3 %>%
+  filter(
+    bec_zone %in% c(
+      "ESSF", "SWB", "MS",
+      "SBS", "SBPS", "ICH"
+    )
+  ) %>%
+  group_by(bec_zone) %>%
+  summarise(
+    n = n(),
+
+    mean_warm_months = mean(
+      n_months_gt10,
+      na.rm = TRUE
+    ),
+
+    median_warm_months = median(
+      n_months_gt10,
+      na.rm = TRUE
+    ),
+
+    pct_more_than_4 = round(
+      100 * mean(n_months_gt10 > 4, na.rm = TRUE),
+      1
+    ),
+
+    .groups = "drop"
+  )
+
+# Colours for climatic amplitudes
+amp_cols <- c(
+  "Alpine tundra" = "#6baed6",
+  "Subalpine boreal" = "#08519c",
+  "Montane boreal" = "#31a354",
+  "Temperate" = "#fdae6b",
+  "Mesothermal" = "#e6550d",
+  "Semiarid" = "#bf812d"
+)
+
+# Prepare plotting dataset
+dat <- plot.env3 %>%
+  distinct(PlotNumber, .keep_all = TRUE) %>%
+  filter(
+    !is.na(amplitude),
+    !is.na(MAT),
+    !is.na(MAP),
+    MAP > 0
+  ) %>%
+  mutate(
+    amplitude = droplevels(amplitude)
+  )
+
+hulls <- dat %>%
+  mutate(log_MAP = log10(MAP)) %>%
+  group_by(amplitude) %>%
+  filter(n() >= 3) %>%
+  slice(chull(log_MAP, MAT)) %>%
+  ungroup()
+
+p_mat_map <- ggplot(
+  dat,
+  aes(
+    x = log10(MAP),
+    y = MAT,
+    colour = amplitude,
+    fill = amplitude
+  )
+) +
+
+  # Convex hull polygons
+  geom_polygon(
+    data = hulls,
+    aes(
+      x = log_MAP,
+      y = MAT,
+      group = amplitude
+    ),
+    alpha = 0.12,
+    linewidth = 0.5
+  ) +
+
+  # Individual plots
+  geom_point(
+    alpha = 0.25,
+    size = 0.7
+  ) +
+
+  scale_colour_manual(values = amp_cols) +
+  scale_fill_manual(values = amp_cols) +
+
+  scale_x_continuous(
+    labels = function(x) round(10^x)
+  ) +
+
+  labs(
+    x = "Mean annual precipitation (mm, log scale)",
+    y = "Mean annual temperature (°C)",
+    colour = "Climatic amplitude",
+    fill = "Climatic amplitude",
+    title = "Climatic amplitudes of British Columbia"
+  ) +
+
+  guides(
+    colour = guide_legend(
+      override.aes = list(alpha = 1, size = 2)
+    )
+  ) +
+
+  theme_bw(base_size = 12) +
+
+  theme(
+    legend.position = "right",
+    plot.title = element_text(face = "bold")
+  )
+
+p_mat_map
+```
+
+
+
+
+```{r pca}
+library(tidyverse)
+library(ggplot2)
+library(grid)
+
+# Climatic amplitude colours
+amp_cols <- c(
+  "Alpine tundra" = "#6baed6",
+  "Subalpine boreal" = "#08519c",
+  "Montane boreal" = "#31a354",
+  "Temperate" = "#fdae6b",
+  "Mesothermal" = "#e6550d",
+  "Semiarid" = "#bf812d"
+)
+
+# Climate variables for PCA
+clim_vars <- c(
+  "MAT",
+  "MAP",
+  "MCMT",
+  "MWMT",
+  "PAS_an",
+  "CMD_an",
+  "n_months_gt10",
+  "n_months_le0"
+)
+
+# Prepare data
+pca_dat <- plot.env3 %>%
+  distinct(PlotNumber, .keep_all = TRUE) %>%
+  filter(
+    !is.na(amplitude),
+    if_all(all_of(clim_vars), is.finite)
+  ) %>%
+  mutate(amplitude = droplevels(amplitude))
+
+# Run standardized PCA
+pca <- prcomp(
+  pca_dat %>% select(all_of(clim_vars)),
+  center = TRUE,
+  scale. = TRUE
+)
+
+# Percentage of variance explained
+variance <- 100 * pca$sdev^2 / sum(pca$sdev^2)
+
+# PCA scores
+scores <- bind_cols(
+  pca_dat %>% select(PlotNumber, amplitude),
+  as_tibble(pca$x[, 1:2])
+)
+
+hulls_pca <- scores %>%
+  group_by(amplitude) %>%
+  filter(n() >= 3) %>%
+  slice(chull(PC1, PC2)) %>%
+  ungroup()
+
+# Extract PCA loadings
+loadings <- as.data.frame(
+  pca$rotation[, 1:2]
+) %>%
+  rownames_to_column("variable")
+
+# Scale arrows to fit the PCA plot
+arrow_scale <- 0.7 * min(
+  diff(range(scores$PC1)) /
+    diff(range(loadings$PC1)),
+
+  diff(range(scores$PC2)) /
+    diff(range(loadings$PC2))
+)
+
+loadings <- loadings %>%
+  mutate(
+    PC1 = PC1 * arrow_scale,
+    PC2 = PC2 * arrow_scale
+  )
+
+p_pca_hulls <- ggplot(
+  scores,
+  aes(
+    x = PC1,
+    y = PC2,
+    colour = amplitude,
+    fill = amplitude
+  )
+) +
+
+  # Convex hull polygons
+  geom_polygon(
+    data = hulls_pca,
+    aes(group = amplitude),
+    alpha = 0.12,
+    linewidth = 0.5,
+    show.legend = FALSE
+  ) +
+
+  # Individual vegetation plots
+  geom_point(
+    alpha = 0.25,
+    size = 0.7
+  ) +
+
+  # Climate variable arrows
+  geom_segment(
+    data = loadings,
+    aes(
+      x = 0,
+      y = 0,
+      xend = PC1,
+      yend = PC2
+    ),
+    inherit.aes = FALSE,
+    colour = "black",
+    linewidth = 0.5,
+    arrow = arrow(length = unit(0.2, "cm"))
+  ) +
+
+  # Climate variable labels
+  geom_text(
+    data = loadings,
+    aes(
+      x = PC1,
+      y = PC2,
+      label = variable
+    ),
+    inherit.aes = FALSE,
+    size = 3,
+    vjust = -0.5
+  ) +
+
+  scale_colour_manual(values = amp_cols) +
+  scale_fill_manual(values = amp_cols) +
+
+  labs(
+    x = paste0("PC1 (", round(variance[1], 1), "%)"),
+    y = paste0("PC2 (", round(variance[2], 1), "%)"),
+    colour = "Climatic amplitude",
+    fill = "Climatic amplitude",
+    title = "Climatic amplitudes of British Columbia"
+  ) +
+
+  guides(
+    colour = guide_legend(
+      override.aes = list(alpha = 1, size = 2)
+    )
+  ) +
+
+  theme_bw(base_size = 12) +
+
+  theme(
+    legend.position = "right",
+    plot.title = element_text(face = "bold"),
+    panel.grid.minor = element_blank()
+  )
+
+p_pca_hulls
+```
+
+
+
 ## Build env summary 
 # SMR/SNR using _draw_ss_edatope_DSO.R
 ```{r env summaries - SNR/SMR}
@@ -1362,6 +1841,46 @@ ggplot(NULL, aes(y = log10(HumusThickness))) +
 
 ```
 
+# Site units: 
+```{r site units}
+make_siteunit_table <- function(alliance,
+                                hier       = BEC.hier,
+                                plots      = plot.env3,
+                                level      = "working_alliance",
+                                count_from = c("plots", "hier")) {   # where the plot counts come from
+
+  count_from <- match.arg(count_from)
+
+  su_tbl <- hier %>%
+    filter(.data[[level]] == .env$alliance) %>%
+    filter(!grepl("X|unplaced|omit|support|nudum|Ww|!", SiteUnit)) %>%   # same exclusions as your `su` step
+    distinct(working_association, working_subass, SU_Label, SiteUnitLongName,
+             .keep_all = TRUE)
+
+  if (count_from == "plots") {
+    counts <- plots %>%
+      distinct(PlotNumber, SU_Label) %>%
+      count(SU_Label, name = "n_plots")
+    su_tbl <- su_tbl %>% select(-any_of("n_plots")) %>% left_join(counts, by = "SU_Label")
+  }
+
+  su_tbl %>%
+    transmute(Association    = working_association,
+              Subassociation = working_subass,
+              `Site unit`    = SU_Label,
+              Name           = SiteUnitLongName,
+              Plots          = n_plots) %>%
+    arrange(Association, Subassociation, `Site unit`)
+}
+
+make_siteunit_table("CWH_HwFdc_mesic")
+
+head(BEC.hier)
+
+su_summary <- BEC.hier |>
+  dplyr::group_by(working_alliance) |>
+  dplyr::summarize(n = dplyr::n_distinct(SiteUnit))
+```
 
 # Polished Ecosystem Unit Summary Report scripts from a copilot session
 ```{r}
