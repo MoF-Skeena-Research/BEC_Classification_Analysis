@@ -45,7 +45,7 @@ make_dist_map <- function(alliance,
                           color_by_assoc = FALSE,
                           title          = NULL,
                           base_size      = 7,
-                          point_size     = 2,
+                          point_size     = 1,
                           map_ratio      = 2.7/2.6,
                           x_padding      = 1,
                           y_padding      = 0.25) {
@@ -171,7 +171,7 @@ make_dist_map <- function(alliance,
         size = point_size,
         alpha = 1,
         shape = 21,
-        size = 2,
+        size = 1,
         fill = "green4"
       )
   }
